@@ -1,0 +1,7 @@
+# Keep "\n" line endings everywhere, including on Windows checkouts.
+# Golden decision files are compared byte for byte.
+* text=auto eol=lf
+*.jsonl text eol=lf
+*.json  text eol=lf
+*.yaml  text eol=lf
+*.md    text eol=lf

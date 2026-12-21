@@ -1,0 +1,19 @@
+# Example policy for a trial-eligibility screener that returns final answers (no agent steps).
+# The thresholds are illustrations, not recommendations: each deployment sets and justifies its own,
+# and every decision records the exact policy (its fingerprint) it used.
+policy_id: eligibility-screener
+version: 1
+description: >
+  Release gate for a trial-eligibility screener. Rates are judged by their 95% interval; groups too small
+  to compare go to a person, because nothing is known about their gap.
+
+release_gate:
+  min_coverage: 0.95
+  max_fnr: 0.10
+  max_subgroup_gap:
+    fnr: 0.10
+    fpr: 0.10
+  sparse_subgroup: human_review
+  max_ece: 0.10
+  max_silent_failures: 0
+  review_on_warnings: [no_gold, missing_predictions]

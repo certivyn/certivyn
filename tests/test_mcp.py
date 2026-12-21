@@ -1,0 +1,88 @@
+"""MCP server: seven tools, all labelled read-only and closed-world, used the way an MCP client does."""
+
+import asyncio
+import json
+
+import pytest
+
+from tests.conftest import AGENT, SCREENING_PACKS, TRAJECTORY_PACK
+
+fastmcp = pytest.importorskip("fastmcp")
+
+HINTS = ("readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint")
+
+
+def _session(fn):
+    from fastmcp import Client
+
+    from certivyn.mcp_server.server import build_server
+
+    async def go():
+        async with Client(build_server()) as client:
+            return await fn(client)
+
+    return asyncio.run(go())
+
+
+def test_seven_tools_labelled_read_only():
+    tools = _session(lambda c: c.list_tools())
+    assert sorted(t.name for t in tools) == ["explain_decision", "gate_release", "gate_run", "gate_runs",
+                                             "list_policies", "record_review", "validate_policy"]
+    for t in tools:
+        wire = t.annotations.model_dump(mode="json", by_alias=True, exclude_none=True)
+        assert wire.get("title"), t.name
+        assert {k: wire.get(k) for k in HINTS} == {"readOnlyHint": True, "destructiveHint": False,
+                                                   "idempotentHint": True, "openWorldHint": False}, t.name
+
+
+def test_policies_by_name(monkeypatch, tmp_path):
+    (tmp_path / "mine.yaml").write_text("policy_id: mine\nversion: 1\nrelease_gate: {max_fnr: 0.2}\n", encoding="utf-8")
+    monkeypatch.setenv("CERTIVYN_POLICY_DIR", str(tmp_path))
+    res = _session(lambda c: c.call_tool("list_policies", {}))
+    names = [p["policy_id"] for p in res.structured_content["result"]]
+    assert names == ["eligibility-agent", "eligibility-screener", "mine"]
+
+
+def test_gate_a_run_and_explain_it(agent_runs):
+    runs, sources = agent_runs[f"{TRAJECTORY_PACK}/planted_faults"]
+    run = next(r for r in runs if r["record_id"] == "SYN-00026")
+
+    async def go(c):
+        decision = (await c.call_tool("gate_run", {"run": run, "policy": AGENT, "sources": sources})).structured_content
+        text = (await c.call_tool("explain_decision", {"decision": decision})).data
+        review = (await c.call_tool("record_review", {"decision": decision, "outcome": "reject", "actor": "Ann Reviewer",
+                                                      "reason": "Wrong eGFR at the decision."})).structured_content
+        return decision, text, review
+
+    decision, text, review = _session(go)
+    assert decision["outcome"] == "human_review" and "Sent to a person" in text
+    assert review["decision_id"] == decision["decision_id"] and review["actor"] == "Ann Reviewer"
+
+
+def test_gate_a_release_from_a_pack():
+    res = _session(lambda c: c.call_tool("gate_release", {"policy": "eligibility-screener",
+                                                         "pack_id": SCREENING_PACKS[1], "run_id": "template"}))
+    assert res.structured_content["outcome"] == "refine"
+
+
+def test_a_bad_policy_is_refused_with_every_problem():
+    from fastmcp.exceptions import ToolError
+
+    bad = {"policy_id": "x", "version": 1, "run_gate": {"issue_outcomes": {"missing_chek": "refine"}}}
+    check = _session(lambda c: c.call_tool("validate_policy", {"policy": bad})).structured_content
+    assert check["ok"] is False and check["problems"][0]["field"] == "run_gate.issue_outcomes.missing_chek"
+    with pytest.raises(ToolError) as err:
+        _session(lambda c: c.call_tool("gate_run", {"run": {"record_id": "a"}, "policy": bad}))
+    assert "missing_chek" in str(err.value)
+    with pytest.raises(ToolError):
+        _session(lambda c: c.call_tool("gate_run", {"run": {"record_id": "a"}, "policy": "no-such-policy"}))
+
+
+def test_decisions_over_mcp_match_python(agent_runs):
+    from certivyn import gate_run
+    from tests.conftest import example
+
+    runs, sources = agent_runs[f"{TRAJECTORY_PACK}/planted_faults"]
+    over_mcp = _session(lambda c: c.call_tool("gate_run", {"run": runs[3], "policy": AGENT, "sources": sources}))
+    direct = gate_run(runs[3], example(AGENT), sources=sources).model_dump(mode="json")
+    assert json.dumps(over_mcp.structured_content, sort_keys=True) == json.dumps(direct, sort_keys=True)

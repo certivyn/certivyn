@@ -1,0 +1,43 @@
+# Example policy for a trial-eligibility screening AGENT: every live run goes through the run gate, and
+# each agent version goes through the release gate, including its step-by-step checks.
+# The thresholds are illustrations, not recommendations: each deployment sets and justifies its own.
+policy_id: eligibility-agent
+version: 1
+description: >
+  Trial-eligibility screening agent. Fixable process issues go back to the agent; anything that suggests
+  the wrong patient, protocol or value, or evidence that cannot be checked, goes to a person.
+
+run_gate:
+  issue_outcomes:
+    no_decision: refine
+    missing_check: refine
+    step_error: refine
+    quote_not_found: refine
+    quote_offset_mismatch: refine
+    fact_not_stated: refine
+    fact_mismatch: human_review
+    fact_changed: human_review
+    decided_after_error: human_review
+    quote_unverifiable: human_review
+  unlisted_issue: human_review
+  max_refinements: 2
+  always_review_labels: []
+  check_settings:
+    required_before:
+      - action: {effect: decide}
+        requires: [{tool_name: extract_eligibility}, {tool_name: screen_patient}]
+      - action: {effect: write}
+        requires: [{effect: decide}]
+
+release_gate:
+  min_coverage: 0.95
+  max_fnr: 0.10
+  max_subgroup_gap:
+    fnr: 0.10
+    fpr: 0.10
+  sparse_subgroup: human_review
+  max_silent_failures: 0
+  min_checks_before_acting: 1.0
+  min_facts_at_decision: 1.0
+  max_runs_decided_after_error: 0
+  review_on_warnings: [no_gold, missing_predictions]

@@ -1,18 +1,18 @@
 {
   "release_gate.all_reference_runs": {
     "decisions": 9,
-    "sha256": "3ca58d2f849392bddcd28e016d3677261a4ff2defde8299a22626aa710bdcf76"
+    "sha256": "44044cb49548ae4f823d2759139aa717f68d967f7b288e88fddb58bf94479df8"
   },
   "run_gate.eligibility-trajectory-synthetic-v1.clean": {
     "decisions": 500,
-    "sha256": "c63d0dad8f329156f879626fbc1f8cf01ca25b550f31a037b036a86f56abba74"
+    "sha256": "73ffbd7023ce30d0094a73d0fb57ca609fbfdad5c0ba06a47c3cf7064d0e75bb"
   },
   "run_gate.eligibility-trajectory-synthetic-v1.planted_faults": {
     "decisions": 500,
-    "sha256": "fe3b89b2c475cf3c63d26a3561753c572ce8d3ebb6cfe6115ea8139d9b4cb89f"
+    "sha256": "7da830c85dd0b1fa59e42bdd1974b6abe545490a7287c6896ace6c45ead6d458"
   },
   "run_gate.protoscreen-agent-recorded-v1.claude-haiku-4-5": {
     "decisions": 150,
-    "sha256": "eee6e96d7469846bb41a4927b3f5a7c7f2bd613ad64185e10dc094f52a83e529"
+    "sha256": "b267f84baa98404d8a428469eee48ec4143870727ccc2ac4d0ca48c0571ba05b"
   }
 }

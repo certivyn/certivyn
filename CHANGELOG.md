@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (in development)
+## 0.1.0 (2026-12-21)
 
 The Measurement Gate, the first Certivyn release.
 

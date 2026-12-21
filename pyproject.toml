@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "certivyn"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "The Measurement Gate for clinical AI agents: allow, refine or human review, with recorded reasons. Built on Concordyn."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -13,7 +13,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "Emmanuel Fle Chea" }]
 dependencies = ["concordyn>=2.0.2,<3", "pydantic>=2.6", "pyyaml>=6"]
 classifiers = [
-  "Development Status :: 2 - Pre-Alpha",
+  "Development Status :: 3 - Alpha",
   "Intended Audience :: Science/Research",
   "Intended Audience :: Healthcare Industry",
   "Programming Language :: Python :: 3",
@@ -33,10 +33,13 @@ Homepage = "https://github.com/certivyn/certivyn"
 Concordyn = "https://github.com/certivyn/concordyn"
 
 [tool.setuptools]
-packages = ["certivyn", "certivyn.schemas", "certivyn.policies", "certivyn.gate", "certivyn.reporting", "certivyn.mcp_server"]
+packages = [
+  "certivyn", "certivyn.schemas", "certivyn.policies", "certivyn.policies.examples",
+  "certivyn.gate", "certivyn.reporting", "certivyn.mcp_server",
+]
 
 [tool.setuptools.package-data]
-"certivyn.policies" = ["examples/*.yaml"]
+"certivyn.policies.examples" = ["*.yaml"]
 
 [tool.ruff]
 line-length = 120

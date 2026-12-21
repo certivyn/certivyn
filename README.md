@@ -1,13 +1,14 @@
 # Certivyn
 
 [![tests](https://github.com/certivyn/certivyn/actions/workflows/tests.yml/badge.svg)](https://github.com/certivyn/certivyn/actions/workflows/tests.yml)
+[![PyPI](https://img.shields.io/pypi/v/certivyn)](https://pypi.org/project/certivyn/)
 
 **The Measurement Gate for clinical AI agents.** Certivyn decides, with a recorded reason, whether an
 agent's output may be used (**allow**), should go back to the agent (**refine**), or must go to a
 person (**human review**). It builds on [Concordyn](https://github.com/certivyn/concordyn), which
 measures; Certivyn holds the thresholds and makes the decision.
 
-Release 0.1 (in development) · Apache 2.0 · Python 3.11+ · Synthetic data only in this repository ·
+Release 0.1.0 · Apache 2.0 · Python 3.11+ · Synthetic data only in this repository ·
 Not for clinical use
 
 ## Why
@@ -52,10 +53,10 @@ Details: [docs/gate.md](docs/gate.md).
 
 ## Try it
 
-Certivyn 0.1 is not on PyPI yet. Install it from GitHub (Concordyn comes with it):
+Install it from PyPI (Concordyn comes with it):
 
 ```
-pip install "certivyn[mcp] @ git+https://github.com/certivyn/certivyn"
+pip install "certivyn[mcp]"
 certivyn policies
 certivyn gate-release --pack eligibility-screening-t2d-synthetic-v1 template --policy eligibility-screener --explain
 ```

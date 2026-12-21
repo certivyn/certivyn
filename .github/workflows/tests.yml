@@ -11,15 +11,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # macOS runs in its own workflow (macos.yml), weekly and by hand: GitHub's macOS runners
+        # are scarce, and a queued Mac job should not hold up every push.
+        os: [ubuntu-latest, windows-latest]
         python: ["3.11", "3.12", "3.13"]
-        # GitHub's macOS runners are scarce and often sit in the queue until the job is cancelled.
-        # One macOS job is enough: the golden decisions are checked on all three Pythons elsewhere.
-        exclude:
-          - os: macos-latest
-            python: "3.11"
-          - os: macos-latest
-            python: "3.12"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

@@ -1,0 +1,30 @@
+name: macos
+
+# The same tests on macOS, kept out of the push workflow because GitHub's macOS runners are often
+# slow to start. Runs every Monday, and whenever you click "Run workflow" (do that before a release).
+
+on:
+  schedule:
+    - cron: "17 9 * * 1"   # Mondays 09:17 UTC (01:17 in California)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: macos-latest / Python ${{ matrix.python }}
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+      - name: Tests (includes byte-for-byte golden decisions)
+        run: python -m pytest

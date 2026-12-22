@@ -4,7 +4,7 @@ sent back for refinement, or must go to a person. Built on Concordyn's measureme
 Synthetic data only in this repository. Not for clinical use.
 """
 
-__version__ = "0.2.0.dev0"
+__version__ = "0.2.0"
 
 from certivyn.gate import gate_benchmark, gate_release, gate_run, gate_runs  # noqa: E402
 from certivyn.policies import PolicyError, load_policy, policy_sha256, validate_policy  # noqa: E402

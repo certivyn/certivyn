@@ -15,7 +15,7 @@ or the command line: [history.md](history.md)).
 | `record_review` | `decision`, `outcome`, `actor`, `reason` | one `ReviewRecord` |
 | `explain_decision` | `decision` | the decision in plain words (Markdown) |
 
-New in 0.2 (in development). These read the run history that `CERTIVYN_STORE` names, and never write to it:
+New in 0.2. These read the run history that `CERTIVYN_STORE` names, and never write to it:
 
 | Tool | Input | Returns |
 | --- | --- | --- |

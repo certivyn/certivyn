@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (in development)
+## 0.2.0 (2026-12-21)
 
 - **Run history** (`ResultStore`, `--store`): decisions, reviews and each release report's summary numbers in one
   local SQLite file. Optional, no network calls, no patient identifiers taken from reports.

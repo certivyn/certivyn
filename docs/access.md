@@ -1,6 +1,6 @@
 # Access to the MCP server
 
-New in 0.2 (in development). Without keys, the MCP server works as in 0.1: it decides and reads, and never saves.
+New in 0.2. Without keys, the MCP server works as in 0.1: it decides and reads, and never saves.
 With keys, every call needs one, and three tools can save to the run history.
 
 ## Set it up

@@ -8,7 +8,7 @@ agent's output may be used (**allow**), should go back to the agent (**refine**)
 person (**human review**). It builds on [Concordyn](https://github.com/certivyn/concordyn), which
 measures; Certivyn holds the thresholds and makes the decision.
 
-Release 0.1.0 · Apache 2.0 · Python 3.11+ · Synthetic data only in this repository ·
+Release 0.2.0 · Apache 2.0 · Python 3.11+ · Synthetic data only in this repository ·
 Not for clinical use
 
 ## Why
@@ -84,9 +84,9 @@ From an MCP client: run `certivyn-mcp`. Seven gate tools (`gate_run`, `gate_runs
 `record_review`, `explain_decision`, `list_policies`, `validate_policy`), all labelled read-only:
 they compute and return, and store or send nothing. See [docs/mcp_tools.md](docs/mcp_tools.md).
 
-### Run history (new in 0.2, in development)
+### Run history (new in 0.2)
 
-Not on PyPI yet: `pip install "certivyn[mcp] @ git+https://github.com/certivyn/certivyn"`. Add `--store` to keep
+Add `--store` to keep
 decisions, reviews and summary numbers in one local file, then ask what changed and whether the record is intact:
 
 ```
@@ -120,8 +120,9 @@ Reference: [docs/policies.md](docs/policies.md).
 - Golden decisions compared byte for byte on Windows, macOS and Linux, Python 3.11 to 3.13.
 - The gate reads only fields in [Concordyn's gate contract](https://github.com/certivyn/concordyn/blob/main/docs/gate_contract.md);
   a test fails if it reads anything else.
-- Every failure path is tested to end in human review. No network calls, model clients or API keys
-  in the core.
+- Every failure path is tested to end in human review. No network calls or model clients in
+  the core, and it needs no API key to run. Keys for the optional MCP access control are stored only as
+  fingerprints.
 
 ## What's open
 
@@ -141,7 +142,7 @@ judged. Certivyn does not replace clinical validation, regulatory review or huma
 [ProtoScreen](https://github.com/certivyn/protoscreen) showed the problem on one task.
 [Concordyn](https://github.com/certivyn/concordyn) measures it
 ([live demo](https://concordyn.streamlit.app)). Certivyn turns measurements into decisions. Next
-releases: run history and monitoring (0.2, under way), then orchestration, memory and domain modules.
+releases: orchestration, memory and domain modules.
 
 Maintainer: Emmanuel Fle Chea ([LinkedIn](https://www.linkedin.com/in/emmanuel-fle-chea) ·
 [X](https://x.com/EmmanuelFleChea)). Issues and feedback welcome.

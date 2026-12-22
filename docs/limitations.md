@@ -18,7 +18,7 @@ These protect honest, correct use and will not be removed:
 - Certivyn does not replace clinical validation, regulatory review, institutional governance or
   human oversight.
 
-Run history (0.2, in development):
+Run history (new in 0.2):
 
 - It shows tampering but does not prevent it, and a history rewritten from end to end is caught only by a head
   saved elsewhere. See [history.md](history.md).

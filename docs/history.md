@@ -1,6 +1,6 @@
 # Run history
 
-New in 0.2 (in development). Optional: the gate works the same with or without it.
+New in 0.2. Optional: the gate works the same with or without it.
 
 A run history is one local SQLite file. It needs no server and no extra install, makes no network
 calls, and answers three questions: what was decided, did the agent get better or worse, and has

@@ -7,8 +7,20 @@
 - **Tamper-evident**: every record is chained to the one before it. `verify-history` names the first record changed,
   deleted, added or moved; `--expect-head` also catches a history rewritten from end to end.
 - **`history`, `compare`, `trend`** on the command line; `list_runs`, `compare_runs`, `get_metric_trend` in Python
-  and over MCP, with `verify_history` (eleven MCP tools, all still read-only). A change is called better or worse only when
+  and over MCP, with `verify_history`. A change is called better or worse only when
   the 95% intervals do not overlap.
+- **Alerts** on release decisions: a limit broken (judged as the gate judges it), nearly used up (only if the policy
+  sets the new optional `near_limit`), or clearly worse than last time. `alerts`, `list_alerts`. They never change a decision and are never sent anywhere.
+- **API keys for the MCP server** (`certivyn keys`, `CERTIVYN_KEYS_FILE`): stored only as fingerprints, with read, save and
+  review permissions and an optional tenant. No key can both save and review. A sign-on of your own can replace them.
+- **Saving over MCP**, only with a key: `save_run`, `save_release`, `save_review`. The server makes the decision, and a
+  review is signed by the key's holder. The other twelve tools stay read-only.
+- **`export-history`** writes a JSON file that `verify-history --export` can check without the store.
+- `certivyn-mcp` refuses to serve a history over HTTP without keys.
+- The `mcp` extra needs FastMCP 2.14 or later; 2.10 no longer loads with current Pydantic.
+- Saving from the command line needs a name (`--recorded-by`). The computer's login name is never stored.
+- Guidance on how long to keep a history, in `docs/history.md`.
+- A policy without `near_limit` keeps the fingerprint it had in 0.1.0.
 - **`import-log`** brings in `--log` files from 0.1.
 - `review` accepts `--store` instead of `--log`; one of them is required.
 - Errors on the command line print one line and exit with 1.

@@ -1,4 +1,4 @@
-"""MCP server: eleven tools, all labelled read-only and closed-world, used the way an MCP client does."""
+"""MCP server: twelve tools, all labelled read-only and closed-world, used the way an MCP client does."""
 
 import asyncio
 import json
@@ -24,11 +24,11 @@ def _session(fn):
     return asyncio.run(go())
 
 
-def test_eleven_tools_labelled_read_only():
+def test_twelve_tools_labelled_read_only():
     tools = _session(lambda c: c.list_tools())
     assert sorted(t.name for t in tools) == [
         "compare_runs", "explain_decision", "gate_release", "gate_run", "gate_runs", "get_metric_trend",
-        "list_policies", "list_runs", "record_review", "validate_policy", "verify_history"]
+        "list_alerts", "list_policies", "list_runs", "record_review", "validate_policy", "verify_history"]
     for t in tools:
         wire = t.annotations.model_dump(mode="json", by_alias=True, exclude_none=True)
         assert wire.get("title"), t.name

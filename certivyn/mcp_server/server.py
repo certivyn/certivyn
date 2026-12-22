@@ -1,29 +1,37 @@
 """Certivyn's Measurement Gate over MCP.
 
-Every tool only computes or reads: nothing is stored, sent or changed, so every tool is labelled read-only,
-idempotent and closed-world. The history tools read the run history named by CERTIVYN_STORE. Saving to it is
-done from Python or the command line; saving over MCP waits for access control.
+The gate tools only compute, and the history tools only read the run history named by CERTIVYN_STORE, so all are
+labelled read-only, idempotent and closed-world.
+
+With CERTIVYN_KEYS_FILE set, every call needs a valid API key, and three more tools can save to the history. They
+make the decision themselves: a client can never save a decision it made up. Over HTTP the key comes in the
+Authorization header; over stdio, in CERTIVYN_KEY. A history is never served over HTTP without keys.
 """
 
 from __future__ import annotations
 
 import os
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Callable, Literal, Optional
 
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
+from fastmcp.server.dependencies import get_http_request
+from fastmcp.server.middleware import Middleware
 
 from certivyn import __version__
+from certivyn.access import AccessError, Authenticator, KeyFile, Principal
 from certivyn.gate import gate_benchmark, gate_release, gate_run, gate_runs
 from certivyn.policies import PolicyError, list_example_policies, load_policy, policy_sha256, validate_policy
 from certivyn.reporting import explain_decision as _explain
 from certivyn.review import record_review as _record_review
 from certivyn.schemas.decision import GateDecision, ReviewRecord
-from certivyn.schemas.history import HistoryCheck, MetricTrend, RunComparison, RunList
+from certivyn.schemas.history import AlertList, HistoryCheck, HistoryEntry, MetricTrend, RunComparison, RunList
 from certivyn.storage import ResultStore, StoreError
 from certivyn.storage import compare_runs as _compare
 from certivyn.storage import get_metric_trend as _trend
+from certivyn.storage import list_alerts as _alerts
 from certivyn.storage import list_runs as _list
 
 INSTRUCTIONS = (
@@ -73,19 +81,88 @@ def _resolve(policy: Any) -> Any:
         raise ToolError(f"{exc}. All problems: {problems}") from exc
 
 
-def _read_history(fn: Callable[[ResultStore], Any]) -> Any:
+_caller: ContextVar[Optional[Principal]] = ContextVar("certivyn_caller", default=None)
+
+
+class _RequireKey(Middleware):
+    """No valid key, no tool: not even the list of them."""
+
+    def __init__(self, authenticator: Authenticator, stdio_token: Optional[str]):
+        self.authenticator = authenticator
+        self.stdio_token = stdio_token
+
+    def _identify(self) -> Principal:
+        try:
+            scheme, _, token = get_http_request().headers.get("authorization", "").partition(" ")
+            token = token.strip() if scheme.lower() == "bearer" else ""
+        except RuntimeError:  # not an HTTP request
+            token = self.stdio_token or ""
+        try:
+            who = self.authenticator.authenticate(token) if token else None
+        except Exception as exc:  # noqa: BLE001 - if the check itself fails, nobody gets in
+            raise ToolError("access denied: keys cannot be checked right now") from exc
+        if who is None:
+            raise ToolError("access denied: a valid API key is required")
+        return who
+
+    async def _guarded(self, context: Any, call_next: Any) -> Any:
+        mark = _caller.set(self._identify())
+        try:
+            return await call_next(context)
+        finally:
+            _caller.reset(mark)
+
+    async def on_call_tool(self, context: Any, call_next: Any) -> Any:
+        return await self._guarded(context, call_next)
+
+    async def on_list_tools(self, context: Any, call_next: Any) -> Any:
+        return await self._guarded(context, call_next)
+
+
+def _allowed(permission: str) -> Optional[Principal]:
+    who = _caller.get()
+    if who is not None and permission not in who.permissions:
+        raise ToolError(f"access denied: this key may not {permission}")
+    return who
+
+
+def _tenant(who: Optional[Principal], asked: Optional[str]) -> Optional[str]:
+    """A key limited to a tenant sees and saves only there, whatever it asks for."""
+    if who is None or who.tenant_id is None:
+        return asked
+    if asked not in (None, who.tenant_id):
+        raise ToolError("access denied: this key is for another tenant")
+    return who.tenant_id
+
+
+def _with_store(fn: Callable[[ResultStore], Any], *, read_only: bool) -> Any:
     path = os.environ.get("CERTIVYN_STORE")
     if not path:
         raise ToolError("no run history is configured: set CERTIVYN_STORE to the history file")
     try:
-        with ResultStore(path, read_only=True) as store:
+        with ResultStore(path, read_only=read_only) as store:
             return fn(store)
     except (StoreError, ValueError) as exc:
         raise ToolError(str(exc)) from exc
 
 
-def build_server() -> FastMCP:
+def _read_history(fn: Callable[[ResultStore, Optional[str]], Any], tenant_id: Optional[str] = None) -> Any:
+    tenant = _tenant(_allowed("read"), tenant_id)
+    return _with_store(lambda s: fn(s, tenant), read_only=True)
+
+
+def _saving(title: str) -> dict[str, Any]:
+    return {"title": title, "readOnlyHint": False, "destructiveHint": False,
+            "idempotentHint": False, "openWorldHint": False}
+
+
+def build_server(authenticator: Optional[Authenticator] = None, *, stdio_token: Optional[str] = None) -> FastMCP:
+    """The server. With an `authenticator` (a KeyFile, or your own sign-on check) every call must carry a valid key,
+    and the saving tools are added."""
     mcp = FastMCP("certivyn", instructions=INSTRUCTIONS, version=__version__)
+    if authenticator is not None:
+        mcp.add_middleware(_RequireKey(authenticator, stdio_token))
+        _add_saving_tools(mcp)
 
     @mcp.tool(annotations=_annotations("List gate policies"))
     def list_policies() -> list[dict[str, Any]]:
@@ -155,9 +232,9 @@ def build_server() -> FastMCP:
                        since: Optional[str] = None, until: Optional[str] = None, limit: int = 50) -> RunList:
         """Decisions in the run history, newest first, each with its latest review, and how many had each
         outcome. `since` (included) and `until` (not included) are dates or times with a zone."""
-        return _read_history(lambda s: _list(
+        return _read_history(lambda s, tenant: _list(
             s, kind=kind, outcome=outcome, subject_id=subject_id, policy_id=policy_id, project_id=project_id,
-            tenant_id=tenant_id, since=since, until=until, limit=limit))
+            tenant_id=tenant, since=since, until=until, limit=limit), tenant_id)
 
     @mcp.tool(name="compare_runs", annotations=_annotations("Compare two stored decisions"))
     def compare_runs_tool(first: int | str, second: int | str, project_id: Optional[str] = None,
@@ -165,24 +242,92 @@ def build_server() -> FastMCP:
         """What changed between two stored decisions: rules whose outcome differs, and each measure called better
         or worse only when the 95% intervals do not overlap. Name each by entry number, or by subject (its latest
         decision). Read `cautions` before drawing a conclusion."""
-        return _read_history(lambda s: _compare(s, first, second, project_id=project_id, tenant_id=tenant_id))
+        return _read_history(lambda s, tenant: _compare(s, first, second, project_id=project_id, tenant_id=tenant),
+                             tenant_id)
 
     @mcp.tool(name="get_metric_trend", annotations=_annotations("Follow one measure over time"))
     def get_metric_trend_tool(metric: str, subject_id: Optional[str] = None, policy_id: Optional[str] = None,
                               project_id: Optional[str] = None, tenant_id: Optional[str] = None) -> MetricTrend:
         """One measure (e.g. fnr, or gap.fnr.obesity_flag) across stored release decisions, oldest first.
         An unknown name returns the names this history has."""
-        return _read_history(lambda s: _trend(s, metric, subject_id=subject_id, policy_id=policy_id,
-                                              project_id=project_id, tenant_id=tenant_id))
+        return _read_history(lambda s, tenant: _trend(s, metric, subject_id=subject_id, policy_id=policy_id,
+                                                      project_id=project_id, tenant_id=tenant), tenant_id)
+
+    @mcp.tool(name="list_alerts", annotations=_annotations("List early warnings"))
+    def list_alerts_tool(kind: Optional[Literal["over_limit", "near_limit", "worse"]] = None,
+                         metric: Optional[str] = None, project_id: Optional[str] = None,
+                         tenant_id: Optional[str] = None, since: Optional[str] = None, until: Optional[str] = None,
+                         limit: int = 50) -> AlertList:
+        """Stored alerts, newest first: a measure past its policy limit, close to it, or clearly worse than the
+        project's previous release decision. An alert is a warning; the decision stands on its own."""
+        return _read_history(lambda s, tenant: _alerts(s, kind=kind, metric=metric, project_id=project_id,
+                                                       tenant_id=tenant, since=since, until=until, limit=limit),
+                             tenant_id)
 
     @mcp.tool(name="verify_history", annotations=_annotations("Check the history for tampering"))
     def verify_history_tool(expected_head: Optional[str] = None) -> HistoryCheck:
         """Walk the chain and name the first record that was changed or deleted. `expected_head` is a head copied
         earlier; without it, a history rewritten from end to end cannot be told from a real one."""
-        return _read_history(lambda s: s.verify(expected_head))
+        return _read_history(lambda s, _: s.verify(expected_head))
 
     return mcp
 
 
+def _add_saving_tools(mcp: FastMCP) -> None:
+    @mcp.tool(name="save_run", annotations=_saving("Gate one live run and save the decision"))
+    def save_run_tool(run: dict[str, Any], policy: dict[str, Any] | str, sources: Optional[dict[str, str]] = None,
+                      attempt: int = 1, project_id: Optional[str] = None,
+                      tenant_id: Optional[str] = None) -> HistoryEntry:
+        """Decide one live run, as gate_run does, and save the decision to the history. The reasons can quote
+        values from the run. Needs a key that may save."""
+        who = _allowed("save")
+        tenant = _tenant(who, tenant_id)
+        decision = gate_run(run, _resolve(policy), sources=sources, attempt=attempt)
+        return _with_store(lambda s: s.record_decision(decision, project_id=project_id, tenant_id=tenant,
+                                                       recorded_by=who.label), read_only=False)
+
+    @mcp.tool(name="save_release", annotations=_saving("Gate an agent version and save the decision"))
+    def save_release_tool(report: dict[str, Any], policy: dict[str, Any] | str, subject_id: str,
+                          project_id: Optional[str] = None, tenant_id: Optional[str] = None) -> HistoryEntry:
+        """Decide whether an agent version may be released, as gate_release does, and save the decision, its
+        summary numbers and any alerts. `subject_id` names the version. Needs a key that may save."""
+        who = _allowed("save")
+        tenant = _tenant(who, tenant_id)
+        resolved = _resolve(policy)
+        decision = gate_release(report, resolved, subject_id=subject_id)
+        return _with_store(lambda s: s.record_decision(decision, report, policy=resolved, project_id=project_id,
+                                                       tenant_id=tenant, recorded_by=who.label), read_only=False)
+
+    @mcp.tool(name="save_review", annotations=_saving("Save a person's review"))
+    def save_review_tool(decision_id: str, outcome: Literal["allow", "refine", "reject"],
+                         reason: str) -> HistoryEntry:
+        """Save a person's decision on a stored gate decision. The reviewer is the person the key was issued to, and
+        cannot be given here. Needs a key that may review, which a key that may save never can."""
+        who = _allowed("review")
+
+        def save(store: ResultStore) -> HistoryEntry:
+            about = [e for e in store.entries(tenant_id=who.tenant_id)
+                     if e.decision and e.decision.decision_id == decision_id]
+            if not about:
+                raise StoreError("no such decision in this history")
+            review = _record_review(about[-1].decision, outcome, who.actor, reason)
+            return store.record_review(review, project_id=about[-1].project_id, tenant_id=about[-1].tenant_id,
+                                       recorded_by=who.label)
+
+        return _with_store(save, read_only=False)
+
+
 def main() -> None:
-    build_server().run(transport=os.environ.get("MCP_TRANSPORT", "stdio"))
+    transport = os.environ.get("MCP_TRANSPORT", "stdio")
+    stdio = transport == "stdio"
+    keys = os.environ.get("CERTIVYN_KEYS_FILE")
+    authenticator = KeyFile(keys) if keys else None
+    if authenticator is not None:
+        try:
+            authenticator.records()
+        except AccessError as exc:
+            raise SystemExit(f"certivyn-mcp: {exc}") from exc
+    elif os.environ.get("CERTIVYN_STORE") and not stdio:
+        raise SystemExit("certivyn-mcp: a history is not served over the network without keys: set "
+                         "CERTIVYN_KEYS_FILE (make one with: certivyn keys add --file keys.json --actor NAME)")
+    build_server(authenticator, stdio_token=os.environ.get("CERTIVYN_KEY") if stdio else None).run(transport=transport)

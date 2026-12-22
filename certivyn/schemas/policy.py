@@ -75,9 +75,14 @@ class ReleaseGateRules(_Strict):
     review_on_warnings: list[str] = Field(
         default_factory=list, description="Concordyn warning codes that send the report to human review.")
 
+    near_limit: Optional[float] = Field(
+        default=None, gt=0.0, lt=1.0,
+        description="For alerts only: warn when this share of the room to a limit is used, e.g. 0.8. Never changes a "
+                    "decision. Left out: no near-limit alerts, and the policy's fingerprint is the same as before 0.2.")
+
     def has_rules(self) -> bool:
         return any(v is not None for k, v in self.__dict__.items()
-                   if k not in ("max_subgroup_gap", "sparse_subgroup", "review_on_warnings")) \
+                   if k not in ("max_subgroup_gap", "sparse_subgroup", "review_on_warnings", "near_limit")) \
             or bool(self.max_subgroup_gap.items()) or bool(self.review_on_warnings)
 
 

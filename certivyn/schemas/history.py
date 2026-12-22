@@ -23,6 +23,18 @@ class Measurement(_Strict):
     groups: Optional[str] = Field(default=None, description='For a gap: the two groups, e.g. "yes vs no".')
 
 
+class Alert(_Strict):
+    """An early warning on a release decision. It never changes the decision."""
+
+    kind: Literal["over_limit", "near_limit", "worse"]
+    metric: str
+    value: float
+    limit: Optional[float] = None
+    previous_value: Optional[float] = None
+    compared_with: Optional[int] = Field(default=None, description="For 'worse': the entry it was compared with.")
+    message: str
+
+
 class HistoryEntry(_Strict):
     """One link of the chain: a decision (with its measurements) or a person's review."""
 
@@ -35,6 +47,7 @@ class HistoryEntry(_Strict):
     origin: Literal["recorded", "imported"] = "recorded"
     decision: Optional[GateDecision] = None
     measurements: list[Measurement] = Field(default_factory=list)
+    alerts: list[Alert] = Field(default_factory=list)
     review: Optional[ReviewRecord] = None
     prev_hash: str = Field(description="The fingerprint of the entry before this one.")
     entry_hash: str = Field(description="Fingerprint of everything above, including prev_hash.")
@@ -65,6 +78,8 @@ class RunSummary(_Strict):
     project_id: Optional[str] = None
     tenant_id: Optional[str] = None
     origin: Literal["recorded", "imported"]
+    recorded_by: Optional[str] = None
+    n_alerts: int = 0
     decision_id: str
     n_reviews: int = 0
     review_outcome: Optional[ReviewOutcome] = Field(default=None, description="The latest review's outcome.")
@@ -118,3 +133,17 @@ class MetricTrend(_Strict):
     change: Change = Field(description="Last point against the first.")
     basis: str
     cautions: list[str]
+
+
+class StoredAlert(_Strict):
+    seq: int
+    recorded_at: str
+    subject_id: str
+    project_id: Optional[str] = None
+    outcome: Outcome = Field(description="What the gate decided.")
+    alert: Alert
+
+
+class AlertList(_Strict):
+    total: int = Field(description="Alerts that match, before the limit.")
+    alerts: list[StoredAlert] = Field(description="Newest decision first, up to the limit.")

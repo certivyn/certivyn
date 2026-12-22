@@ -5,6 +5,7 @@ import sqlite3
 
 import pytest
 
+from certivyn import ResultStore
 from certivyn.cli import main
 from tests.conftest import AGENT, SCREENER, SCREENING_PACKS, TRAJECTORY_PACK
 
@@ -70,7 +71,7 @@ def test_run_history_from_the_command_line(tmp_path, agent_runs, capsys):
     db, out = str(tmp_path / "h.db"), tmp_path / "d.json"
     for run, code in (("template", 3), ("precise", 4)):
         assert main(["gate-release", "--pack", SCREENING_PACKS[1], run, "--policy", SCREENER, "--subject", run,
-                     "--out", str(out), "--store", db, "--project", "t2d"]) == code
+                     "--out", str(out), "--store", db, "--project", "t2d", "--recorded-by", "ci"]) == code
     assert main(["review", str(out), "--outcome", "allow", "--actor", "Ann Reviewer",
                  "--reason", "Small groups looked at by hand.", "--store", db]) == 0
     capsys.readouterr()
@@ -82,7 +83,8 @@ def test_run_history_from_the_command_line(tmp_path, agent_runs, capsys):
     assert main(["trend", "fnr", "--store", db, "--json"]) == 0
     assert len(json.loads(capsys.readouterr().out)["points"]) == 2
     runs, source = _runs_file(tmp_path, agent_runs, "planted_faults")
-    assert main(["gate-runs", str(runs), "--policy", AGENT, "--source", source, "--out", str(out), "--store", db]) == 4
+    assert main(["gate-runs", str(runs), "--policy", AGENT, "--source", source, "--out", str(out), "--store", db,
+                 "--recorded-by", "ci"]) == 4
     assert main(["verify-history", "--store", db]) == 0
     head = next(x for x in capsys.readouterr().out.splitlines() if x.startswith("Head: ")).split()[1]
     assert head.startswith("503:") and main(["verify-history", "--store", db, "--expect-head", head]) == 0
@@ -100,7 +102,8 @@ def test_run_history_from_the_command_line(tmp_path, agent_runs, capsys):
 def test_a_decision_that_cannot_be_recorded_is_not_printed(tmp_path, capsys):
     bad = tmp_path / "notes.txt"
     bad.write_text("not a history " * 100, encoding="utf-8")
-    assert main(["gate-release", "--pack", SCREENING_PACKS[1], "precise", "--policy", SCREENER, "--store", str(bad)]) == 1
+    assert main(["gate-release", "--pack", SCREENING_PACKS[1], "precise", "--policy", SCREENER, "--store", str(bad),
+                 "--recorded-by", "ci"]) == 1
     done = capsys.readouterr()
     assert done.out == "" and "cannot open" in done.err
 
@@ -117,3 +120,21 @@ def test_old_logs_import_and_reviews_are_never_lost(tmp_path, capsys):
     assert "1 entries added, 0 already there" in capsys.readouterr().out
     with pytest.raises(SystemExit):
         main(["review", str(out), "--outcome", "reject", "--actor", "Ann", "--reason", "Not good enough."])
+
+
+def test_saving_needs_a_name_and_never_takes_the_login_name(tmp_path, monkeypatch, capsys):
+    for var in ("LOGNAME", "USER", "LNAME", "USERNAME"):
+        monkeypatch.setenv(var, "secret-login")
+    db, out = tmp_path / "h.db", tmp_path / "d.json"
+    gate = ["gate-release", "--pack", SCREENING_PACKS[1], "template", "--policy", SCREENER, "--out", str(out)]
+    for extra in ([], ["--recorded-by", " "]):
+        with pytest.raises(SystemExit):
+            main([*gate, "--store", str(db), *extra])
+        assert "needs --recorded-by" in capsys.readouterr().err
+    assert not db.exists() and not out.exists()  # refused before anything was done
+    assert main(gate) == 3  # no name needed when nothing is saved
+    assert main([*gate, "--store", str(db), "--recorded-by", "nightly job"]) == 3
+    assert main(["review", str(out), "--outcome", "reject", "--actor", "Ann", "--reason", "Not good enough.", "--store", str(db)]) == 0
+    with ResultStore(db, read_only=True) as store:
+        assert [e.recorded_by for e in store.entries()] == ["cli:nightly job", "cli:Ann"]
+    assert b"secret-login" not in db.read_bytes()

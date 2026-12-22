@@ -22,6 +22,9 @@ decisions.jsonl
 *.db
 *.db-journal
 
+# API key files (fingerprints only, but still private)
+*keys*.json
+
 # Editors / OS
 .vscode/
 .idea/

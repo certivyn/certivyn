@@ -35,7 +35,12 @@ release_gate:               # optional; needed for gate_release / gate-release
   max_runs_decided_after_error: 0
   allowed_data_origins: [synthetic]
   review_on_warnings: [no_gold, missing_predictions]
+  near_limit: 0.8           # optional, new in 0.2: alerts only, never changes a decision
 ```
+
+`near_limit: 0.8` means "warn when 80% of the room to a limit is used" ([history.md](history.md)). Leave it out for no
+such alerts. Setting it changes the policy, so give the policy a new version; a policy without it keeps the
+fingerprint it had in 0.1.
 
 A policy needs at least one gate, and a `release_gate` needs at least one rule. Rates and limits are
 fractions from 0 to 1. Issue codes are checked against the installed Concordyn's codes, and warning

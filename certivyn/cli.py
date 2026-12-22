@@ -1,5 +1,6 @@
 """Command line. Deciding: policies, validate-policy, gate-runs, gate-release, explain, review.
-Run history (--store): history, compare, trend, verify-history, import-log."""
+Run history (--store): history, compare, trend, alerts, verify-history, import-log, export-history.
+Access to the MCP server: keys."""
 
 from __future__ import annotations
 
@@ -11,13 +12,23 @@ from pathlib import Path
 from typing import Any, Iterable, Optional
 
 from certivyn import __version__
+from certivyn.access import AccessError, KeyFile
 from certivyn.gate import gate_release, gate_runs
 from certivyn.policies import PolicyError, list_example_policies, load_policy, validate_policy
 from certivyn.reporting import explain_decision
-from certivyn.reporting.history import explain_check, explain_comparison, explain_runs, explain_trend
+from certivyn.reporting.history import explain_alerts, explain_check, explain_comparison, explain_runs, explain_trend
 from certivyn.review import record_review
 from certivyn.schemas.decision import GateDecision
-from certivyn.storage import ResultStore, StoreError, compare_runs, get_metric_trend, list_runs
+from certivyn.storage import (
+    ResultStore,
+    StoreError,
+    compare_runs,
+    export_history,
+    get_metric_trend,
+    list_alerts,
+    list_runs,
+    verify_export,
+)
 
 EXIT = {"allow": 0, "refine": 3, "human_review": 4}
 EXIT_HISTORY_CHANGED = 5
@@ -86,6 +97,18 @@ def _store_options(s: argparse.ArgumentParser) -> None:
     s.add_argument("--store", type=Path, help="save to this run history (a file; created if missing)")
     s.add_argument("--project", help="with --store: file it under this project")
     s.add_argument("--tenant", help="with --store: file it under this tenant (a team or site)")
+    s.add_argument("--recorded-by", metavar="NAME", help="with --store: the person or system saving this")
+
+
+def _saver(ap: argparse.ArgumentParser, a: argparse.Namespace) -> Optional[str]:
+    """Who is saving, as they said. Never guessed from the computer's login name, which is personal information.
+    Marked cli: because the command line does not check it; the MCP server's keys do."""
+    if not a.store:
+        return None
+    name = (a.recorded_by or getattr(a, "actor", None) or "").strip()
+    if not name:
+        ap.error("--store needs --recorded-by NAME: the person or system saving this")
+    return f"cli:{name}"
 
 
 def _history_command(sub: Any, name: str, help: str) -> argparse.ArgumentParser:
@@ -97,10 +120,31 @@ def _history_command(sub: Any, name: str, help: str) -> argparse.ArgumentParser:
     return s
 
 
+def _keys(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
+    keys = KeyFile(a.file)
+    if a.action == "add":
+        if not a.actor:
+            ap.error("keys add needs --actor")
+        token, record = keys.add(a.actor, a.allow, tenant_id=a.tenant)
+        print(f"Key {record.key_id} for {record.actor} ({', '.join(sorted(record.permissions))}). "
+              "Copy it now: it is not saved and cannot be shown again.", file=sys.stderr)
+        print(token)
+    elif a.action == "revoke":
+        if not a.id:
+            ap.error("keys revoke needs --id")
+        print(f"Key {keys.revoke(a.id).key_id} no longer works.")
+    else:
+        for k in keys.records():
+            state = f"revoked {k.revoked_at}" if k.revoked_at else "active"
+            where = f"; tenant {k.tenant_id}" if k.tenant_id else ""
+            print(f"{k.key_id}  {k.actor}  ({', '.join(sorted(k.permissions))}{where})  {state}")
+    return 0
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     try:
         return _main(argv)
-    except (StoreError, ValueError) as exc:
+    except (AccessError, StoreError, ValueError) as exc:
         # Any failure is a non-zero exit, so a script never mistakes "could not record" for "allow".
         print(f"certivyn: {exc}", file=sys.stderr)
         return 1
@@ -166,8 +210,17 @@ def _main(argv: Optional[list[str]] = None) -> int:
     s.add_argument("--subject")
     s.add_argument("--policy")
 
+    s = _history_command(sub, "alerts", "list stored alerts, newest first")
+    s.add_argument("--kind", choices=["over_limit", "near_limit", "worse"])
+    s.add_argument("--metric")
+    s.add_argument("--since")
+    s.add_argument("--until")
+    s.add_argument("--limit", type=int, default=50)
+
     s = sub.add_parser("verify-history", help="check that no stored record was changed or deleted")
-    s.add_argument("--store", type=Path, required=True)
+    g = s.add_mutually_exclusive_group(required=True)
+    g.add_argument("--store", type=Path)
+    g.add_argument("--export", type=Path, help="check a file made by export-history instead")
     s.add_argument("--expect-head", metavar="SEQ:HASH", help="a head you copied earlier: must still be in the chain")
     s.add_argument("--json", action="store_true")
 
@@ -177,9 +230,25 @@ def _main(argv: Optional[list[str]] = None) -> int:
     s.add_argument("--project")
     s.add_argument("--tenant")
 
+    s = sub.add_parser("export-history", help="write the history to a JSON file an auditor can check")
+    s.add_argument("--store", type=Path, required=True)
+    s.add_argument("--out", type=Path, required=True, help="a new file; an existing one is never replaced")
+    s.add_argument("--project")
+    s.add_argument("--tenant")
+
+    s = sub.add_parser("keys", help="API keys for the MCP server")
+    s.add_argument("action", choices=["add", "list", "revoke"])
+    s.add_argument("--file", type=Path, required=True, help="the key file (holds fingerprints, never keys)")
+    s.add_argument("--actor", help="add: the person or system the key is for")
+    s.add_argument("--allow", nargs="+", choices=["read", "save", "review"], default=["read"],
+                   help="add: what it may do (default read); save and review cannot go together")
+    s.add_argument("--tenant", help="add: limit the key to this tenant")
+    s.add_argument("--id", help="revoke: the key's id")
+
     a = ap.parse_args(argv)
     if a.cmd == "review" and not (a.log or a.store):
         ap.error("review needs --log or --store, or the review would be lost")
+    saver = _saver(ap, a) if a.cmd in ("gate-runs", "gate-release", "review") else None
     if a.cmd == "policies":
         for p in list_example_policies():
             pol = load_policy(p)
@@ -198,7 +267,8 @@ def _main(argv: Optional[list[str]] = None) -> int:
         # Record first: a decision that could not be recorded is never printed as if it had been.
         if a.store:
             with ResultStore(a.store) as store:
-                store.record_decisions(decisions, project_id=a.project, tenant_id=a.tenant)
+                store.record_decisions(decisions, project_id=a.project, tenant_id=a.tenant,
+                                       recorded_by=saver)
         _log(a.log, "decision", decisions)
         text = "\n".join(_dump(d) for d in decisions) + "\n"
         if a.out:
@@ -224,7 +294,10 @@ def _main(argv: Optional[list[str]] = None) -> int:
             decision = gate_release(report, policy, subject_id=a.subject)
         if a.store:
             with ResultStore(a.store) as store:
-                store.record_decision(decision, report, project_id=a.project, tenant_id=a.tenant)
+                entry = store.record_decision(decision, report, policy=policy, project_id=a.project,
+                                              tenant_id=a.tenant, recorded_by=saver)
+            for alert in entry.alerts:
+                print(f"alert ({alert.kind.replace('_', ' ')}): {alert.message}", file=sys.stderr)
         _log(a.log, "decision", [decision])
         if a.out:
             a.out.write_text(_dump(decision) + "\n", encoding="utf-8")
@@ -237,7 +310,7 @@ def _main(argv: Optional[list[str]] = None) -> int:
         rec = record_review(json.loads(a.decision.read_text(encoding="utf-8")), a.outcome, a.actor, a.reason)
         if a.store:
             with ResultStore(a.store) as store:
-                store.record_review(rec, project_id=a.project, tenant_id=a.tenant)
+                store.record_review(rec, project_id=a.project, tenant_id=a.tenant, recorded_by=saver)
         _log(a.log, "review", [rec])
         print(_dump(rec))
         return 0
@@ -246,7 +319,17 @@ def _main(argv: Optional[list[str]] = None) -> int:
             added, skipped = store.import_log(a.log_file, project_id=a.project, tenant_id=a.tenant)
         print(f"{added} entries added, {skipped} already there")
         return 0
+    if a.cmd == "keys":
+        return _keys(ap, a)
+    if a.cmd == "verify-history" and a.export:
+        found = verify_export(a.export, a.expect_head)
+        print(_dump(found) if a.json else explain_check(found))
+        return 0 if found.ok else EXIT_HISTORY_CHANGED
     with ResultStore(a.store, read_only=True) as store:
+        if a.cmd == "export-history":
+            found = export_history(store, a.out, project_id=a.project, tenant_id=a.tenant)
+            print(f"written to {a.out}\n{explain_check(found)}")
+            return 0 if found.ok else EXIT_HISTORY_CHANGED
         if a.cmd == "verify-history":
             result: Any = store.verify(a.expect_head)
             text = explain_check(result)
@@ -256,6 +339,10 @@ def _main(argv: Optional[list[str]] = None) -> int:
                 result = list_runs(store, kind=a.kind, outcome=a.outcome, subject_id=a.subject, policy_id=a.policy,
                                    since=a.since, until=a.until, limit=a.limit, **within)
                 text = explain_runs(result)
+            elif a.cmd == "alerts":
+                result = list_alerts(store, kind=a.kind, metric=a.metric, since=a.since, until=a.until,
+                                     limit=a.limit, **within)
+                text = explain_alerts(result)
             elif a.cmd == "compare":
                 result = compare_runs(store, a.first, a.second, **within)
                 text = explain_comparison(result)

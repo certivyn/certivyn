@@ -67,3 +67,18 @@ def test_fingerprint_follows_content_not_layout(tmp_path):
     assert policy_sha256(load_policy(reordered)) == policy_sha256(example(AGENT))
     raw["version"] = 2
     assert policy_sha256(load_policy(raw)) != policy_sha256(example(AGENT))
+
+
+def test_fingerprints_are_the_same_as_in_the_released_0_1_0():
+    # Printed by the certivyn 0.1.0 package, not by this code.
+    assert policy_sha256(example(AGENT)) == "af161eb34b35511060d1994f778a668180b3243145f2cf96bf89517dec295130"
+    assert policy_sha256(example(SCREENER)) == "a5cf5fd30a15df0222507d3fda4b5d707cd17679782eb1e45423556f572bc65b"
+
+
+def test_near_limit_is_part_of_the_policy_only_when_set():
+    base = {"policy_id": "p", "version": 1, "release_gate": {"max_fnr": 0.1}}
+    near = {**base, "release_gate": {"max_fnr": 0.1, "near_limit": 0.8}}
+    assert policy_sha256(load_policy(base)) != policy_sha256(load_policy(near))
+    for bad in (0, 1, 80):
+        assert not validate_policy({**base, "release_gate": {"max_fnr": 0.1, "near_limit": bad}}).ok
+    assert not validate_policy({**base, "release_gate": {"near_limit": 0.8}}).ok  # an alert setting is not a rule

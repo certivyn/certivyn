@@ -90,15 +90,18 @@ Not on PyPI yet: `pip install "certivyn[mcp] @ git+https://github.com/certivyn/c
 decisions, reviews and summary numbers in one local file, then ask what changed and whether the record is intact:
 
 ```
-certivyn gate-release --pack eligibility-screening-t2d-synthetic-v1 template --policy eligibility-screener --subject v1 --store history.db
-certivyn gate-release --pack eligibility-screening-t2d-synthetic-v1 precise --policy eligibility-screener --subject v2 --store history.db
+certivyn gate-release --pack eligibility-screening-t2d-synthetic-v1 template --policy eligibility-screener --subject v1 --store history.db --recorded-by "Your Name"
+certivyn gate-release --pack eligibility-screening-t2d-synthetic-v1 precise --policy eligibility-screener --subject v2 --store history.db --recorded-by "Your Name"
 certivyn compare v1 v2 --store history.db
 certivyn trend gap.fnr.obesity_flag --store history.db
+certivyn alerts --store history.db
 certivyn verify-history --store history.db
+certivyn export-history --store history.db --out audit.json
 ```
 
 Each record is chained to the one before it, so a changed or deleted record shows. What that can and cannot prove:
-[docs/history.md](docs/history.md).
+[docs/history.md](docs/history.md). API keys let agents save, and people review, over MCP:
+[docs/access.md](docs/access.md).
 
 ## Policies
 

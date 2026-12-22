@@ -106,7 +106,10 @@ def load_policy(source: Union[str, Path, dict[str, Any], GatePolicy]) -> GatePol
 
 def policy_sha256(policy: GatePolicy) -> str:
     """Fingerprint of the policy's content (not its file layout or comments), with defaults filled in."""
-    canonical = json.dumps(policy.model_dump(mode="json"), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    data = policy.model_dump(mode="json")
+    if data.get("release_gate") and data["release_gate"].get("near_limit") is None:
+        data["release_gate"].pop("near_limit", None)  # added in 0.2: without it, fingerprints match 0.1
+    canonical = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 

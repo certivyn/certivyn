@@ -21,8 +21,8 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-mcp = ["fastmcp>=2.10"]
-dev = ["pytest>=8", "fastmcp>=2.10"]
+mcp = ["fastmcp>=2.14"]
+dev = ["pytest>=8", "fastmcp>=2.14"]
 
 [project.scripts]
 certivyn = "certivyn.cli:main"

@@ -11,6 +11,7 @@ from typing import Optional, Union
 
 from certivyn.schemas.decision import GateDecision, Outcome
 from certivyn.schemas.history import (
+    AlertList,
     Change,
     HistoryEntry,
     Measurement,
@@ -20,6 +21,7 @@ from certivyn.schemas.history import (
     RunComparison,
     RunList,
     RunSummary,
+    StoredAlert,
     TrendPoint,
 )
 from certivyn.storage.measurements import COUNTS, HIGHER_IS_BETTER
@@ -47,7 +49,7 @@ def _summary(e: HistoryEntry, reviews: dict[str, list[HistoryEntry]]) -> RunSumm
         seq=e.seq, recorded_at=e.recorded_at, kind=d.kind, subject_id=d.subject_id, attempt=d.attempt,
         outcome=d.outcome, not_allowed_by=sorted({r.rule for r in d.reasons if r.outcome != "allow"}),
         policy_id=d.policy_id, policy_version=d.policy_version, project_id=e.project_id, tenant_id=e.tenant_id,
-        origin=e.origin, decision_id=d.decision_id, n_reviews=len(about),
+        origin=e.origin, recorded_by=e.recorded_by, n_alerts=len(e.alerts), decision_id=d.decision_id, n_reviews=len(about),
         review_outcome=last.outcome if last else None, review_actor=last.actor if last else None)
 
 
@@ -70,7 +72,24 @@ def list_runs(store: ResultStore, *, kind: Optional[str] = None, outcome: Option
     return RunList(total=len(hits), outcomes=counts, runs=[_summary(e, reviews) for e in hits[::-1][:limit]])
 
 
-def _judge(metric: str, a: Measurement, b: Measurement) -> tuple[Change, str]:
+def list_alerts(store: ResultStore, *, kind: Optional[str] = None, metric: Optional[str] = None,
+                project_id: Optional[str] = None, tenant_id: Optional[str] = None,
+                since: Union[datetime, str, None] = None, until: Union[datetime, str, None] = None,
+                limit: int = 50) -> AlertList:
+    """Stored alerts, newest decision first."""
+    if limit < 1:
+        raise ValueError("limit must be at least 1")
+    lo = utc_text(since) if since is not None else None
+    hi = utc_text(until) if until is not None else None
+    decisions, _ = _load(store, project_id, tenant_id)
+    hits = [StoredAlert(seq=e.seq, recorded_at=e.recorded_at, subject_id=e.decision.subject_id,
+                        project_id=e.project_id, outcome=e.decision.outcome, alert=a)
+            for e in decisions[::-1] if (lo is None or e.recorded_at >= lo) and (hi is None or e.recorded_at < hi)
+            for a in e.alerts if (kind is None or a.kind == kind) and (metric is None or a.metric == metric)]
+    return AlertList(total=len(hits), alerts=hits[:limit])
+
+
+def judge_change(metric: str, a: Measurement, b: Measurement) -> tuple[Change, str]:
     if a.value is None or b.value is None:
         return "unclear", "not measurable in at least one of them"
     if (a.value, a.low, a.high) == (b.value, b.low, b.high):
@@ -145,7 +164,7 @@ def compare_runs(store: ResultStore, first: Union[int, str], second: Union[int, 
     for name in sorted(set(ma) | set(mb)):
         x, y = ma.get(name), mb.get(name)
         if x and y:
-            change, basis = _judge(name, x, y)
+            change, basis = judge_change(name, x, y)
         else:
             change, basis = ("only_in_first" if x else "only_in_second"), "measured in only one of them"
         changes.append(MeasurementChange(metric=name, first=x, second=y, change=change, basis=basis))
@@ -185,5 +204,5 @@ def get_metric_trend(store: ResultStore, metric: str, *, subject_id: Optional[st
         cautions.append("The two groups furthest apart are not the same at every point.")
     if len(points) == 1:
         return MetricTrend(metric=metric, points=points, change="unclear", basis="only one point", cautions=cautions)
-    change, basis = _judge(metric, points[0].measurement, points[-1].measurement)
+    change, basis = judge_change(metric, points[0].measurement, points[-1].measurement)
     return MetricTrend(metric=metric, points=points, change=change, basis=basis, cautions=cautions)

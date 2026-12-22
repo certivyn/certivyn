@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from certivyn.schemas.history import HistoryCheck, Measurement, MetricTrend, RunComparison, RunList
+from certivyn.schemas.history import AlertList, HistoryCheck, Measurement, MetricTrend, RunComparison, RunList
 
 WORDS = {"better": "better", "worse": "worse", "same": "the same", "unclear": "not clearly different",
          "only_in_first": "only in the first", "only_in_second": "only in the second"}
@@ -66,10 +66,24 @@ def explain_trend(t: MetricTrend) -> str:
     return "\n".join([*lines, *[f"Read with care: {x}" for x in t.cautions]])
 
 
+def explain_alerts(found: AlertList) -> str:
+    if not found.total:
+        return "No alerts."
+    lines = [f"{found.total} alert(s)", "", "| Entry | Recorded (UTC) | Subject | Alert | What | Decision |",
+             "| --- | --- | --- | --- | --- | --- |"]
+    lines += [f"| {a.seq} | {a.recorded_at[:19].replace('T', ' ')} | {a.subject_id} | "
+              f"{a.alert.kind.replace('_', ' ')} | {a.alert.message} | {_outcome(a.outcome)} |" for a in found.alerts]
+    if len(found.alerts) < found.total:
+        lines += ["", f"Showing the newest {len(found.alerts)}. Use --limit for more."]
+    return "\n".join(lines)
+
+
 def explain_check(check: HistoryCheck) -> str:
     if check.ok:
         if not check.n_entries:
             return "The history is empty."
+        if check.head is None:
+            return f"{check.n_entries} entries check out. This is {check.problem}."
         return (f"The history is intact: {check.n_entries} entries, each following from the one before.\n"
                 f"Head: {check.head}\n"
                 "Keep a copy of the head somewhere else, and give it to --expect-head next time.")

@@ -6,7 +6,7 @@ import pytest
 
 from certivyn import ResultStore, StoreError, compare_runs, gate_release, get_metric_trend, list_runs, record_review
 from certivyn.schemas.history import Measurement
-from certivyn.storage.history import _judge
+from certivyn.storage.history import judge_change
 from tests.conftest import AGENT, SCREENER, SCREENING_PACKS, TRAJECTORY_PACK, example
 from tests.test_history_store import plain_decision
 
@@ -106,4 +106,4 @@ def m(value, low=None, high=None):
     ("silent_failures", m(0), m(1), "worse"), ("silent_failures", m(3), m(3), "same"),
 ])
 def test_better_and_worse_need_intervals_that_do_not_overlap(metric, a, b, expected):
-    assert _judge(metric, a, b)[0] == expected
+    assert judge_change(metric, a, b)[0] == expected

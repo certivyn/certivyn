@@ -1,6 +1,6 @@
 # Orchestration
 
-New in 0.3 (in development). Optional: `pip install "certivyn[orchestration]"` adds LangGraph. The gate works without it.
+New in 0.3. Optional: `pip install "certivyn[orchestration]"` adds LangGraph. The gate works without it.
 
 The Supervisor runs the loop for you: the agent works, the gate checks, a critic says what to fix, and the agent tries
 again. It ends when the gate allows the output, or when a named person decides.

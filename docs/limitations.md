@@ -26,7 +26,7 @@ Run history (new in 0.2):
 - API keys guard the MCP server, not the files, and do not encrypt the connection. See [access.md](access.md).
 - Alerts are stored and listed, not sent to anyone.
 
-Orchestration (0.3, in development):
+Orchestration (new in 0.3):
 
 - **The critic's advice has not been shown to make agents better.** A comparison was planned, but in its two pilots the
   gate sent back too few runs (0 and 3 of 20) to measure it, so it ended there. See

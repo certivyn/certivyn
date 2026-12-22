@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 (in development)
+## 0.3.0 (2026-12-22)
 
 - **Supervisor** (`certivyn.orchestration`, optional install `certivyn[orchestration]`): one LangGraph workflow that runs
   agent, gate and critic until the gate allows the output or a named person decides. Retries follow the policy's

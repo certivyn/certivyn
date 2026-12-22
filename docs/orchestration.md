@@ -51,6 +51,12 @@ steps the run does not have, is refused and the run goes to a person. `critic=No
 
 **Whether this advice makes agents better has not been shown yet.** That is the comparison planned for 0.3.
 
+The report also works without the loop, in Python (`critique_run`), over MCP (`critique_run`) and from the command line:
+
+```
+certivyn critique runs.jsonl --policy my-policy.yaml --source protocol=protocol.txt --explain
+```
+
 ## What the loop guarantees
 
 - **An agent cannot choose its own checks.** The record ID, expected facts and required checks come from `start()`.
@@ -70,4 +76,4 @@ steps the run does not have, is refused and the run goes to a person. `critic=No
 - **Without `checkpoints`,** a waiting run is lost when the program ends.
 - **Names are not checked.** `actor` is whoever the caller says. To tie reviews to a key, see [access.md](access.md).
 - **Use one program at a time per run.** Two people answering the same run at the same moment is not guarded against.
-- **It is Python only for now,** with no command or MCP tool.
+- **The loop is Python only,** because it calls your agent's code. The critic's report also works on its own.

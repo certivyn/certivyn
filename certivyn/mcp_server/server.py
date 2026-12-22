@@ -23,9 +23,11 @@ from fastmcp.server.middleware import Middleware
 from certivyn import __version__
 from certivyn.access import AccessError, Authenticator, KeyFile, Principal
 from certivyn.gate import gate_benchmark, gate_release, gate_run, gate_runs
+from certivyn.orchestration.critic import critique_run
 from certivyn.policies import PolicyError, list_example_policies, load_policy, policy_sha256, validate_policy
 from certivyn.reporting import explain_decision as _explain
 from certivyn.review import record_review as _record_review
+from certivyn.schemas.attribution import AttributionReport
 from certivyn.schemas.decision import GateDecision, ReviewRecord
 from certivyn.schemas.history import AlertList, HistoryCheck, HistoryEntry, MetricTrend, RunComparison, RunList
 from certivyn.storage import ResultStore, StoreError
@@ -40,6 +42,7 @@ INSTRUCTIONS = (
     "gate_run judges one live run from Concordyn's checks (no gold label needed); gate_release judges an agent "
     "version from a Concordyn benchmark report. Policies hold every threshold: give a policy inline, or the name "
     "of one from list_policies. The gate fails closed: anything it cannot judge goes to human review. "
+    "critique_run says what an agent should fix in a run that was sent back. "
     "If a run history is configured, list_runs, compare_runs, get_metric_trend and verify_history read it. "
     "Synthetic data only. Not for clinical use."
 )
@@ -187,6 +190,13 @@ def build_server(authenticator: Optional[Authenticator] = None, *, stdio_token: 
         (record_id, trajectory, final_output?, citation_spans?, required_before?, expected_facts?). `attempt`
         is 1 for the first try. Bad input goes to human_review; it never raises for a bad run."""
         return gate_run(run, _resolve(policy), sources=sources, attempt=attempt)
+
+    @mcp.tool(name="critique_run", annotations=_annotations("Say what to fix in one live run"))
+    def critique_run_tool(run: dict[str, Any], policy: dict[str, Any] | str,
+                          sources: Optional[dict[str, str]] = None, attempt: int = 1) -> AttributionReport:
+        """Explain what went wrong in one live run: the kind of error, the steps that show it and what to try. Takes
+        the same input as gate_run. Follows rules and calls no model. Advice only: gate_run decides."""
+        return critique_run(run, _resolve(policy), sources=sources, attempt=attempt)
 
     @mcp.tool(name="gate_runs", annotations=_annotations("Gate many live runs"))
     def gate_runs_tool(runs: list[dict[str, Any]], policy: dict[str, Any] | str,

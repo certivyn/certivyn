@@ -1,4 +1,4 @@
-"""Command line. Deciding: policies, validate-policy, gate-runs, gate-release, explain, review.
+"""Command line. Deciding: policies, validate-policy, gate-runs, gate-release, explain, critique, review.
 Run history (--store): history, compare, trend, alerts, verify-history, import-log, export-history.
 Access to the MCP server: keys."""
 
@@ -14,8 +14,10 @@ from typing import Any, Iterable, Optional
 from certivyn import __version__
 from certivyn.access import AccessError, KeyFile
 from certivyn.gate import gate_release, gate_runs
+from certivyn.orchestration.critic import critique_run
 from certivyn.policies import PolicyError, list_example_policies, load_policy, validate_policy
 from certivyn.reporting import explain_decision
+from certivyn.reporting.explain import explain_report
 from certivyn.reporting.history import explain_alerts, explain_check, explain_comparison, explain_runs, explain_trend
 from certivyn.review import record_review
 from certivyn.schemas.decision import GateDecision
@@ -170,6 +172,13 @@ def _main(argv: Optional[list[str]] = None) -> int:
     _store_options(s)
     s.add_argument("--explain", action="store_true", help="print each decision in plain words")
 
+    s = sub.add_parser("critique", help="say what to fix in live agent runs (JSON lines); decides and stores nothing")
+    s.add_argument("runs", type=Path)
+    s.add_argument("--policy", required=True, help="a policy file, or an example policy's name")
+    s.add_argument("--source", action="append", metavar="ID=PATH", help="a source text, e.g. protocol=protocol.txt")
+    s.add_argument("--attempt", type=int, default=1, help="attempt number for every run (default 1)")
+    s.add_argument("--explain", action="store_true", help="plain words, only for runs with something to fix")
+
     s = sub.add_parser("gate-release", help="gate an agent version from a Concordyn report")
     g = s.add_mutually_exclusive_group(required=True)
     g.add_argument("--report", type=Path, help="a Concordyn report (JSON)")
@@ -282,6 +291,16 @@ def _main(argv: Optional[list[str]] = None) -> int:
         print(f"{len(decisions)} run(s): {counts['allow']} allow, {counts['refine']} refine, "
               f"{counts['human_review']} human review", file=sys.stderr)
         return _worst(decisions)
+    if a.cmd == "critique":
+        policy, sources = _policy(a.policy), _sources(a.source)
+        reports = [critique_run(r, policy, sources=sources, attempt=a.attempt) for r in _read_jsonl(a.runs)]
+        for r in reports:
+            if not a.explain:
+                print(_dump(r))
+            elif r.findings:
+                print(explain_report(r))
+        print(f"{sum(bool(r.findings) for r in reports)} of {len(reports)} run(s) have something to fix", file=sys.stderr)
+        return 0
     if a.cmd == "gate-release":
         policy = _policy(a.policy)
         if a.pack:

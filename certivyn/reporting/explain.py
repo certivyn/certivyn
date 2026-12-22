@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Union
 
+from certivyn.schemas.attribution import AttributionReport
 from certivyn.schemas.decision import GateDecision
 
 HEADLINE = {
@@ -36,3 +37,14 @@ def explain_decision(decision: Union[GateDecision, dict[str, Any]]) -> str:
               "Concordyn measures agreement with gold labels or the run's own rules, not clinical truth. "
               "The run gate checks process, not whether a decision is correct."]
     return "\n".join(lines) + "\n"
+
+
+def explain_report(report: AttributionReport) -> str:
+    """A critic's report in plain words, as Markdown."""
+    if not report.findings:
+        return f"## What to fix in run `{report.record_id}`\n\nNo findings. See the gate decision.\n"
+    lines = [f"## What to fix in run `{report.record_id}`", "", "| Problem | Steps | What was found | Suggestion | Who |",
+             "| --- | --- | --- | --- | --- |"]
+    lines += [f"| {f.category} | {', '.join(f.evidence_step_ids) or '-'} | {f.observed} | {f.suggested_fix} | "
+              f"{'the agent' if f.severity == 'fixable' else 'a person'} |" for f in report.findings]
+    return "\n".join([*lines, "", "Suggestions only: nothing is applied automatically."]) + "\n"

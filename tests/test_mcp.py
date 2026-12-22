@@ -1,12 +1,14 @@
-"""MCP server: twelve tools, all labelled read-only and closed-world, used the way an MCP client does."""
+"""MCP server: thirteen tools, all labelled read-only and closed-world, used the way an MCP client does."""
 
 import asyncio
 import json
 
 import pytest
 
+from certivyn.policies import EXAMPLES_DIR
 from tests.conftest import AGENT, SCREENING_PACKS, TRAJECTORY_PACK
 
+AGENT_FILE = EXAMPLES_DIR / f"{AGENT}.yaml"
 fastmcp = pytest.importorskip("fastmcp")
 
 HINTS = ("readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint")
@@ -24,10 +26,10 @@ def _session(fn):
     return asyncio.run(go())
 
 
-def test_twelve_tools_labelled_read_only():
+def test_thirteen_tools_labelled_read_only():
     tools = _session(lambda c: c.list_tools())
     assert sorted(t.name for t in tools) == [
-        "compare_runs", "explain_decision", "gate_release", "gate_run", "gate_runs", "get_metric_trend",
+        "compare_runs", "critique_run", "explain_decision", "gate_release", "gate_run", "gate_runs", "get_metric_trend",
         "list_alerts", "list_policies", "list_runs", "record_review", "validate_policy", "verify_history"]
     for t in tools:
         wire = t.annotations.model_dump(mode="json", by_alias=True, exclude_none=True)
@@ -119,3 +121,12 @@ def test_history_tools_read_the_configured_store_and_change_nothing(monkeypatch,
     assert listed["total"] == 2 and trend["change"] == "better" and verified["ok"] is True
     assert compared["second"]["subject_id"] == "precise"
     assert path.read_bytes() == before
+
+
+def test_critique_a_run(agent_runs):
+    from certivyn import critique_run
+
+    runs, sources = agent_runs[f"{TRAJECTORY_PACK}/planted_faults"]
+    run = next(r for r in runs if r["record_id"] == "SYN-00026")
+    got = _session(lambda c: c.call_tool("critique_run", {"run": run, "policy": AGENT, "sources": sources})).structured_content
+    assert got == critique_run(run, AGENT_FILE, sources=sources).model_dump(mode="json") and got["findings"]

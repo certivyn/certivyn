@@ -9,7 +9,8 @@
   advice improves agents is still to be measured.
 - An agent cannot change what it is checked against, and a broken agent or critic goes to a person.
 - LangSmith tracing is switched off during a run, whatever the environment says.
-- The gate's decisions, the command line and the MCP tools are unchanged.
+- **`critique_run`** gives the critic's report without the loop: in Python, over MCP, and as `certivyn critique`.
+- The gate's decisions are unchanged.
 
 ## 0.2.0 (2026-12-21)
 

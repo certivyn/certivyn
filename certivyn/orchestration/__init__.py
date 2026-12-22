@@ -3,9 +3,10 @@
 The critic needs nothing extra. The Supervisor needs LangGraph: pip install "certivyn[orchestration]".
 """
 
-from certivyn.orchestration.critic import Critic, RuleCritic
+from certivyn.orchestration.critic import Critic, RuleCritic, critique_run
 
-__all__ = ["AgentRequest", "Attempt", "Critic", "OrchestrationError", "RuleCritic", "SupervisedRun", "Supervisor"]
+__all__ = ["AgentRequest", "Attempt", "Critic", "OrchestrationError", "RuleCritic", "SupervisedRun", "Supervisor",
+           "critique_run"]
 
 
 def __getattr__(name: str):

@@ -3,11 +3,13 @@ calls no model, and gives the same report every time. Any object with `name` and
 
 from __future__ import annotations
 
-from typing import Any, Optional, Protocol
+from typing import Any, Optional, Protocol, Union
 
 from concordyn import check_runs
 
+from certivyn.gate import gate_run
 from certivyn.gate.contract import ContractReader, MissingField
+from certivyn.policies import load_policy
 from certivyn.schemas.attribution import AttributionFinding, AttributionReport
 from certivyn.schemas.decision import GateDecision
 from certivyn.schemas.policy import GatePolicy
@@ -100,3 +102,12 @@ class RuleCritic:
         except (MissingField, TypeError, AttributeError):
             pass
         return [s for s in dict.fromkeys(steps) if s in known], fix
+
+
+def critique_run(run: dict[str, Any], policy: Union[GatePolicy, dict, str], *,
+                 sources: Optional[dict[str, str]] = None, attempt: int = 1) -> AttributionReport:
+    """Gate one run and explain the result with the built-in critic. No findings means there is nothing the critic can
+    explain: the run was allowed, or the gate could not judge it. The gate decision says which."""
+    policy = load_policy(policy)
+    decision = gate_run(run, policy, sources=sources, attempt=attempt)
+    return RuleCritic().critique(run, decision, policy=policy, sources=sources)

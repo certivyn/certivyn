@@ -138,3 +138,22 @@ def test_saving_needs_a_name_and_never_takes_the_login_name(tmp_path, monkeypatc
     with ResultStore(db, read_only=True) as store:
         assert [e.recorded_by for e in store.entries()] == ["cli:nightly job", "cli:Ann"]
     assert b"secret-login" not in db.read_bytes()
+
+
+def test_critique_from_the_command_line(tmp_path, agent_runs, capsys):
+    runs, source = _runs_file(tmp_path, agent_runs, "planted_faults")
+    assert main(["critique", str(runs), "--policy", AGENT, "--source", source]) == 0
+    done = capsys.readouterr()
+    reports = [json.loads(x) for x in done.out.splitlines()]
+    assert len(reports) == 500 and sum(bool(r["findings"]) for r in reports) == 85
+    assert "85 of 500 run(s) have something to fix" in done.err
+    assert main(["critique", str(runs), "--policy", AGENT, "--source", source, "--explain"]) == 0
+    text = capsys.readouterr().out
+    assert text.count("## What to fix") == 85 and "a person" in text and "the agent" in text
+
+
+def test_critique_of_unreadable_runs_has_no_findings(tmp_path, capsys):
+    path = tmp_path / "bad.jsonl"
+    path.write_text('{"record_id": "X"}\n[1]\n"text"\n', encoding="utf-8")
+    assert main(["critique", str(path), "--policy", AGENT]) == 0
+    assert all(json.loads(x)["findings"] == [] for x in capsys.readouterr().out.splitlines())

@@ -14,6 +14,7 @@ or the command line: [history.md](history.md)).
 | `gate_release` | `policy` and either `report`, or `pack_id` + `run_id` | one `GateDecision` |
 | `record_review` | `decision`, `outcome`, `actor`, `reason` | one `ReviewRecord` |
 | `explain_decision` | `decision` | the decision in plain words (Markdown) |
+| `critique_run` (new in 0.3, in development) | `run`, `policy`, `sources?`, `attempt?` | one `AttributionReport`: what to fix |
 
 New in 0.2. These read the run history that `CERTIVYN_STORE` names, and never write to it:
 

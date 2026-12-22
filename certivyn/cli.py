@@ -1,4 +1,5 @@
-"""Command line: certivyn validate-policy | gate-runs | gate-release | explain | review | policies."""
+"""Command line. Deciding: policies, validate-policy, gate-runs, gate-release, explain, review.
+Run history (--store): history, compare, trend, verify-history, import-log."""
 
 from __future__ import annotations
 
@@ -10,13 +11,16 @@ from pathlib import Path
 from typing import Any, Iterable, Optional
 
 from certivyn import __version__
-from certivyn.gate import gate_benchmark, gate_release, gate_runs
+from certivyn.gate import gate_release, gate_runs
 from certivyn.policies import PolicyError, list_example_policies, load_policy, validate_policy
 from certivyn.reporting import explain_decision
+from certivyn.reporting.history import explain_check, explain_comparison, explain_runs, explain_trend
 from certivyn.review import record_review
 from certivyn.schemas.decision import GateDecision
+from certivyn.storage import ResultStore, StoreError, compare_runs, get_metric_trend, list_runs
 
 EXIT = {"allow": 0, "refine": 3, "human_review": 4}
+EXIT_HISTORY_CHANGED = 5
 
 
 def _read_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -78,7 +82,31 @@ def _worst(decisions: list[GateDecision]) -> int:
     return max((EXIT[d.outcome] for d in decisions), default=0)
 
 
+def _store_options(s: argparse.ArgumentParser) -> None:
+    s.add_argument("--store", type=Path, help="save to this run history (a file; created if missing)")
+    s.add_argument("--project", help="with --store: file it under this project")
+    s.add_argument("--tenant", help="with --store: file it under this tenant (a team or site)")
+
+
+def _history_command(sub: Any, name: str, help: str) -> argparse.ArgumentParser:
+    s = sub.add_parser(name, help=help)
+    s.add_argument("--store", type=Path, required=True, help="the run history")
+    s.add_argument("--project")
+    s.add_argument("--tenant")
+    s.add_argument("--json", action="store_true", help="print JSON instead of a table")
+    return s
+
+
 def main(argv: Optional[list[str]] = None) -> int:
+    try:
+        return _main(argv)
+    except (StoreError, ValueError) as exc:
+        # Any failure is a non-zero exit, so a script never mistakes "could not record" for "allow".
+        print(f"certivyn: {exc}", file=sys.stderr)
+        return 1
+
+
+def _main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(prog="certivyn", description="The Measurement Gate for clinical AI agents.")
     ap.add_argument("--version", action="version", version=f"certivyn {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -95,6 +123,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     s.add_argument("--attempt", type=int, default=1, help="attempt number for every run (default 1)")
     s.add_argument("--out", type=Path, help="write decisions here as JSON lines (default: print them)")
     s.add_argument("--log", type=Path, help="append decisions to this log, with the time")
+    _store_options(s)
     s.add_argument("--explain", action="store_true", help="print each decision in plain words")
 
     s = sub.add_parser("gate-release", help="gate an agent version from a Concordyn report")
@@ -105,6 +134,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     s.add_argument("--subject", help="what is being judged, e.g. the agent's version")
     s.add_argument("--out", type=Path)
     s.add_argument("--log", type=Path)
+    _store_options(s)
     s.add_argument("--explain", action="store_true")
 
     s = sub.add_parser("explain", help="explain a saved decision in plain words")
@@ -115,9 +145,41 @@ def main(argv: Optional[list[str]] = None) -> int:
     s.add_argument("--outcome", required=True, choices=["allow", "refine", "reject"])
     s.add_argument("--actor", required=True, help="who decided")
     s.add_argument("--reason", required=True, help="why (at least 10 characters)")
-    s.add_argument("--log", type=Path, required=True, help="append the review to this log")
+    s.add_argument("--log", type=Path, help="append the review to this log")
+    _store_options(s)
+
+    s = _history_command(sub, "history", "list stored decisions, newest first")
+    s.add_argument("--kind", choices=["run", "release"])
+    s.add_argument("--outcome", choices=list(EXIT))
+    s.add_argument("--subject", help="only decisions about this run or agent version")
+    s.add_argument("--policy", help="only decisions by this policy_id")
+    s.add_argument("--since", help="from this date or time, e.g. 2027-01-31")
+    s.add_argument("--until", help="before this date or time")
+    s.add_argument("--limit", type=int, default=50)
+
+    s = _history_command(sub, "compare", "what changed between two stored decisions")
+    s.add_argument("first", help="an entry number, or a subject (its latest decision)")
+    s.add_argument("second")
+
+    s = _history_command(sub, "trend", "one measure across stored release decisions")
+    s.add_argument("metric", help="e.g. fnr, accuracy or gap.fnr.obesity_flag")
+    s.add_argument("--subject")
+    s.add_argument("--policy")
+
+    s = sub.add_parser("verify-history", help="check that no stored record was changed or deleted")
+    s.add_argument("--store", type=Path, required=True)
+    s.add_argument("--expect-head", metavar="SEQ:HASH", help="a head you copied earlier: must still be in the chain")
+    s.add_argument("--json", action="store_true")
+
+    s = sub.add_parser("import-log", help="add a --log file to a run history")
+    s.add_argument("log_file", type=Path)
+    s.add_argument("--store", type=Path, required=True)
+    s.add_argument("--project")
+    s.add_argument("--tenant")
 
     a = ap.parse_args(argv)
+    if a.cmd == "review" and not (a.log or a.store):
+        ap.error("review needs --log or --store, or the review would be lost")
     if a.cmd == "policies":
         for p in list_example_policies():
             pol = load_policy(p)
@@ -133,6 +195,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         runs = _read_jsonl(a.runs)
         attempts = {str(r.get("record_id")): a.attempt for r in runs} if a.attempt != 1 else None
         decisions = gate_runs(runs, policy, sources=_sources(a.source), attempts=attempts)
+        # Record first: a decision that could not be recorded is never printed as if it had been.
+        if a.store:
+            with ResultStore(a.store) as store:
+                store.record_decisions(decisions, project_id=a.project, tenant_id=a.tenant)
+        _log(a.log, "decision", decisions)
         text = "\n".join(_dump(d) for d in decisions) + "\n"
         if a.out:
             a.out.write_text(text, encoding="utf-8")
@@ -141,7 +208,6 @@ def main(argv: Optional[list[str]] = None) -> int:
         if a.explain:
             for d in decisions:
                 print(explain_decision(d))
-        _log(a.log, "decision", decisions)
         counts = {k: sum(d.outcome == k for d in decisions) for k in EXIT}
         print(f"{len(decisions)} run(s): {counts['allow']} allow, {counts['refine']} refine, "
               f"{counts['human_review']} human review", file=sys.stderr)
@@ -149,23 +215,57 @@ def main(argv: Optional[list[str]] = None) -> int:
     if a.cmd == "gate-release":
         policy = _policy(a.policy)
         if a.pack:
-            decision = gate_benchmark(a.pack[0], a.pack[1], policy, subject_id=a.subject)
+            from concordyn.packs import FilesystemLoader
+
+            report: Any = FilesystemLoader().load(a.pack[0]).evaluate(a.pack[1])
+            decision = gate_release(report, policy, subject_id=a.subject or f"{a.pack[0]}/{a.pack[1]}")
         else:
-            decision = gate_release(json.loads(a.report.read_text(encoding="utf-8")), policy, subject_id=a.subject)
+            report = json.loads(a.report.read_text(encoding="utf-8"))
+            decision = gate_release(report, policy, subject_id=a.subject)
+        if a.store:
+            with ResultStore(a.store) as store:
+                store.record_decision(decision, report, project_id=a.project, tenant_id=a.tenant)
+        _log(a.log, "decision", [decision])
         if a.out:
             a.out.write_text(_dump(decision) + "\n", encoding="utf-8")
         print(explain_decision(decision) if a.explain or not a.out else decision.outcome)
-        _log(a.log, "decision", [decision])
         return EXIT[decision.outcome]
     if a.cmd == "explain":
         print(explain_decision(json.loads(a.decision.read_text(encoding="utf-8"))))
         return 0
     if a.cmd == "review":
         rec = record_review(json.loads(a.decision.read_text(encoding="utf-8")), a.outcome, a.actor, a.reason)
+        if a.store:
+            with ResultStore(a.store) as store:
+                store.record_review(rec, project_id=a.project, tenant_id=a.tenant)
         _log(a.log, "review", [rec])
         print(_dump(rec))
         return 0
-    return 1
+    if a.cmd == "import-log":
+        with ResultStore(a.store) as store:
+            added, skipped = store.import_log(a.log_file, project_id=a.project, tenant_id=a.tenant)
+        print(f"{added} entries added, {skipped} already there")
+        return 0
+    with ResultStore(a.store, read_only=True) as store:
+        if a.cmd == "verify-history":
+            result: Any = store.verify(a.expect_head)
+            text = explain_check(result)
+        else:
+            within = {"project_id": a.project, "tenant_id": a.tenant}
+            if a.cmd == "history":
+                result = list_runs(store, kind=a.kind, outcome=a.outcome, subject_id=a.subject, policy_id=a.policy,
+                                   since=a.since, until=a.until, limit=a.limit, **within)
+                text = explain_runs(result)
+            elif a.cmd == "compare":
+                result = compare_runs(store, a.first, a.second, **within)
+                text = explain_comparison(result)
+            else:
+                result = get_metric_trend(store, a.metric, subject_id=a.subject, policy_id=a.policy, **within)
+                text = explain_trend(result)
+        print(_dump(result) if a.json else text)
+        if a.cmd == "verify-history" and not result.ok:
+            return EXIT_HISTORY_CHANGED
+        return 0
 
 
 if __name__ == "__main__":  # pragma: no cover

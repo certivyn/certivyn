@@ -1,6 +1,9 @@
 """Command line: every command, its exit codes and its append-only log."""
 
 import json
+import sqlite3
+
+import pytest
 
 from certivyn.cli import main
 from tests.conftest import AGENT, SCREENER, SCREENING_PACKS, TRAJECTORY_PACK
@@ -61,3 +64,56 @@ def test_a_saved_report_can_be_gated(tmp_path, reports):
     path = tmp_path / "report.json"
     path.write_text(json.dumps(reports[(SCREENING_PACKS[0], "precise")]), encoding="utf-8")
     assert main(["gate-release", "--report", str(path), "--policy", SCREENER, "--out", str(tmp_path / "d.json")]) == 4
+
+
+def test_run_history_from_the_command_line(tmp_path, agent_runs, capsys):
+    db, out = str(tmp_path / "h.db"), tmp_path / "d.json"
+    for run, code in (("template", 3), ("precise", 4)):
+        assert main(["gate-release", "--pack", SCREENING_PACKS[1], run, "--policy", SCREENER, "--subject", run,
+                     "--out", str(out), "--store", db, "--project", "t2d"]) == code
+    assert main(["review", str(out), "--outcome", "allow", "--actor", "Ann Reviewer",
+                 "--reason", "Small groups looked at by hand.", "--store", db]) == 0
+    capsys.readouterr()
+    assert main(["history", "--store", db, "--project", "t2d"]) == 0
+    text = capsys.readouterr().out
+    assert "2 decision(s): 0 allow, 1 refine, 1 human review" in text and "allow by Ann Reviewer" in text
+    assert main(["compare", "template", "precise", "--store", db]) == 0
+    assert "| gap.fnr.obesity_flag | 0.897" in capsys.readouterr().out
+    assert main(["trend", "fnr", "--store", db, "--json"]) == 0
+    assert len(json.loads(capsys.readouterr().out)["points"]) == 2
+    runs, source = _runs_file(tmp_path, agent_runs, "planted_faults")
+    assert main(["gate-runs", str(runs), "--policy", AGENT, "--source", source, "--out", str(out), "--store", db]) == 4
+    assert main(["verify-history", "--store", db]) == 0
+    head = next(x for x in capsys.readouterr().out.splitlines() if x.startswith("Head: ")).split()[1]
+    assert head.startswith("503:") and main(["verify-history", "--store", db, "--expect-head", head]) == 0
+
+    edit = sqlite3.connect(db)
+    edit.execute("DROP TRIGGER entries_no_update")
+    edit.execute("UPDATE entries SET body = replace(body, 'refine', 'allow') WHERE seq = 1")
+    edit.commit()
+    edit.close()
+    capsys.readouterr()
+    assert main(["verify-history", "--store", db]) == 5
+    assert "entry 1 was changed" in capsys.readouterr().out
+
+
+def test_a_decision_that_cannot_be_recorded_is_not_printed(tmp_path, capsys):
+    bad = tmp_path / "notes.txt"
+    bad.write_text("not a history " * 100, encoding="utf-8")
+    assert main(["gate-release", "--pack", SCREENING_PACKS[1], "precise", "--policy", SCREENER, "--store", str(bad)]) == 1
+    done = capsys.readouterr()
+    assert done.out == "" and "cannot open" in done.err
+
+
+def test_reading_a_missing_history_fails_and_creates_nothing(tmp_path, capsys):
+    assert main(["history", "--store", str(tmp_path / "typo.db")]) == 1
+    assert "no history" in capsys.readouterr().err and not (tmp_path / "typo.db").exists()
+
+
+def test_old_logs_import_and_reviews_are_never_lost(tmp_path, capsys):
+    out, log, db = tmp_path / "d.json", tmp_path / "gate.log.jsonl", str(tmp_path / "h.db")
+    main(["gate-release", "--pack", SCREENING_PACKS[1], "template", "--policy", SCREENER, "--out", str(out), "--log", str(log)])
+    assert main(["import-log", str(log), "--store", db]) == 0
+    assert "1 entries added, 0 already there" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        main(["review", str(out), "--outcome", "reject", "--actor", "Ann", "--reason", "Not good enough."])

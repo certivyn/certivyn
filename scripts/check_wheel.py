@@ -4,6 +4,7 @@ package, the gate works on Concordyn's bundled packs, and the command line is in
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import certivyn
@@ -16,6 +17,10 @@ names = sorted(load_policy(p).policy_id for p in list_example_policies())
 assert names == ["eligibility-agent", "eligibility-screener"], names
 d = gate_benchmark("eligibility-screening-t2d-synthetic-v1", "template", load_policy(list_example_policies()[1]))
 assert d.outcome == "refine", d.outcome
+with tempfile.TemporaryDirectory() as tmp:
+    with certivyn.ResultStore(Path(tmp) / "history.db") as store:
+        store.record_decision(d)
+        assert store.verify().ok and certivyn.list_runs(store).total == 1
 exe = shutil.which("certivyn") or str(Path(sys.executable).parent / "certivyn")
 out = subprocess.run([exe, "policies"], capture_output=True, text=True, check=True).stdout
 assert "eligibility-agent" in out, out

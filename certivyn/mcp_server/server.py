@@ -1,15 +1,15 @@
 """Certivyn's Measurement Gate over MCP.
 
-Every tool only computes: it reads its inputs, calls Concordyn locally, and returns a decision. Nothing is
-stored, sent or changed, so every tool is labelled read-only, idempotent and closed-world. Logging decisions
-is the caller's job (the command line has --log).
+Every tool only computes or reads: nothing is stored, sent or changed, so every tool is labelled read-only,
+idempotent and closed-world. The history tools read the run history named by CERTIVYN_STORE. Saving to it is
+done from Python or the command line; saving over MCP waits for access control.
 """
 
 from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any, Literal, Optional
+from typing import Any, Callable, Literal, Optional
 
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
@@ -20,6 +20,11 @@ from certivyn.policies import PolicyError, list_example_policies, load_policy, p
 from certivyn.reporting import explain_decision as _explain
 from certivyn.review import record_review as _record_review
 from certivyn.schemas.decision import GateDecision, ReviewRecord
+from certivyn.schemas.history import HistoryCheck, MetricTrend, RunComparison, RunList
+from certivyn.storage import ResultStore, StoreError
+from certivyn.storage import compare_runs as _compare
+from certivyn.storage import get_metric_trend as _trend
+from certivyn.storage import list_runs as _list
 
 INSTRUCTIONS = (
     "Certivyn's Measurement Gate decides whether a clinical AI agent's output may be finalized (allow), "
@@ -27,6 +32,7 @@ INSTRUCTIONS = (
     "gate_run judges one live run from Concordyn's checks (no gold label needed); gate_release judges an agent "
     "version from a Concordyn benchmark report. Policies hold every threshold: give a policy inline, or the name "
     "of one from list_policies. The gate fails closed: anything it cannot judge goes to human review. "
+    "If a run history is configured, list_runs, compare_runs, get_metric_trend and verify_history read it. "
     "Synthetic data only. Not for clinical use."
 )
 
@@ -65,6 +71,17 @@ def _resolve(policy: Any) -> Any:
     except PolicyError as exc:
         problems = "; ".join(f"{p.field}: {p.message}" for p in exc.check.problems)
         raise ToolError(f"{exc}. All problems: {problems}") from exc
+
+
+def _read_history(fn: Callable[[ResultStore], Any]) -> Any:
+    path = os.environ.get("CERTIVYN_STORE")
+    if not path:
+        raise ToolError("no run history is configured: set CERTIVYN_STORE to the history file")
+    try:
+        with ResultStore(path, read_only=True) as store:
+            return fn(store)
+    except (StoreError, ValueError) as exc:
+        raise ToolError(str(exc)) from exc
 
 
 def build_server() -> FastMCP:
@@ -129,6 +146,40 @@ def build_server() -> FastMCP:
     def explain_decision_tool(decision: dict[str, Any]) -> str:
         """A gate decision in plain words, as Markdown."""
         return _explain(decision)
+
+    @mcp.tool(name="list_runs", annotations=_annotations("List stored decisions"))
+    def list_runs_tool(kind: Optional[Literal["run", "release"]] = None,
+                       outcome: Optional[Literal["allow", "refine", "human_review"]] = None,
+                       subject_id: Optional[str] = None, policy_id: Optional[str] = None,
+                       project_id: Optional[str] = None, tenant_id: Optional[str] = None,
+                       since: Optional[str] = None, until: Optional[str] = None, limit: int = 50) -> RunList:
+        """Decisions in the run history, newest first, each with its latest review, and how many had each
+        outcome. `since` (included) and `until` (not included) are dates or times with a zone."""
+        return _read_history(lambda s: _list(
+            s, kind=kind, outcome=outcome, subject_id=subject_id, policy_id=policy_id, project_id=project_id,
+            tenant_id=tenant_id, since=since, until=until, limit=limit))
+
+    @mcp.tool(name="compare_runs", annotations=_annotations("Compare two stored decisions"))
+    def compare_runs_tool(first: int | str, second: int | str, project_id: Optional[str] = None,
+                          tenant_id: Optional[str] = None) -> RunComparison:
+        """What changed between two stored decisions: rules whose outcome differs, and each measure called better
+        or worse only when the 95% intervals do not overlap. Name each by entry number, or by subject (its latest
+        decision). Read `cautions` before drawing a conclusion."""
+        return _read_history(lambda s: _compare(s, first, second, project_id=project_id, tenant_id=tenant_id))
+
+    @mcp.tool(name="get_metric_trend", annotations=_annotations("Follow one measure over time"))
+    def get_metric_trend_tool(metric: str, subject_id: Optional[str] = None, policy_id: Optional[str] = None,
+                              project_id: Optional[str] = None, tenant_id: Optional[str] = None) -> MetricTrend:
+        """One measure (e.g. fnr, or gap.fnr.obesity_flag) across stored release decisions, oldest first.
+        An unknown name returns the names this history has."""
+        return _read_history(lambda s: _trend(s, metric, subject_id=subject_id, policy_id=policy_id,
+                                              project_id=project_id, tenant_id=tenant_id))
+
+    @mcp.tool(name="verify_history", annotations=_annotations("Check the history for tampering"))
+    def verify_history_tool(expected_head: Optional[str] = None) -> HistoryCheck:
+        """Walk the chain and name the first record that was changed or deleted. `expected_head` is a head copied
+        earlier; without it, a history rewritten from end to end cannot be told from a real one."""
+        return _read_history(lambda s: s.verify(expected_head))
 
     return mcp
 

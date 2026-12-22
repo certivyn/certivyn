@@ -18,6 +18,10 @@ private/
 *.log.jsonl
 decisions.jsonl
 
+# Run histories: local records, which can quote values from live runs
+*.db
+*.db-journal
+
 # Editors / OS
 .vscode/
 .idea/

@@ -6,6 +6,7 @@ run, in both gates, and fails if any path read is not in the contract.
 
 import certivyn.gate.release_gate as release_module
 import certivyn.gate.run_gate as run_module
+import certivyn.storage.measurements as measurements_module
 from certivyn import gate_release, gate_runs
 from certivyn.gate.contract import CHECK_RUNS_FIELDS, ContractReader, allowed_report_paths
 from tests.conftest import AGENT, SCREENER, TRAJECTORY_PACK, example
@@ -27,6 +28,14 @@ def test_the_release_gate_reads_only_contract_fields(reports, monkeypatch):
             gate_release(report, example(name))
     assert USED, "nothing was read"
     assert USED <= allowed_report_paths(), sorted(USED - allowed_report_paths())
+
+
+def test_stored_measurements_read_only_contract_fields(reports, monkeypatch):
+    monkeypatch.setattr(measurements_module, "ContractReader", Recording)
+    USED.clear()
+    for report in reports.values():
+        assert measurements_module.measurements_from_report(report)
+    assert USED and USED <= allowed_report_paths(), sorted(USED - allowed_report_paths())
 
 
 def test_the_run_gate_reads_only_contract_fields(agent_runs, monkeypatch):

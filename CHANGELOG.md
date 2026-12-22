@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.0 (in development)
+
+- **Run history** (`ResultStore`, `--store`): decisions, reviews and each release report's summary numbers in one
+  local SQLite file. Optional, no network calls, no patient identifiers taken from reports.
+- **Tamper-evident**: every record is chained to the one before it. `verify-history` names the first record changed,
+  deleted, added or moved; `--expect-head` also catches a history rewritten from end to end.
+- **`history`, `compare`, `trend`** on the command line; `list_runs`, `compare_runs`, `get_metric_trend` in Python
+  and over MCP, with `verify_history` (eleven MCP tools, all still read-only). A change is called better or worse only when
+  the 95% intervals do not overlap.
+- **`import-log`** brings in `--log` files from 0.1.
+- `review` accepts `--store` instead of `--log`; one of them is required.
+- Errors on the command line print one line and exit with 1.
+- The gate decides exactly as in 0.1.0: the golden decisions were rewritten by the released 0.1.0 package, with
+  version numbers left out, and this version still matches them byte for byte.
+
 ## 0.1.0 (2026-12-21)
 
 The Measurement Gate, the first Certivyn release.

@@ -1,7 +1,8 @@
 """Write the golden decision files that tests/test_determinism.py compares byte for byte.
 
-Run after a deliberate change to decisions (or a Certivyn version bump):  python scripts/make_golden.py
-Concordyn's version is normalised, so a Concordyn patch release alone does not change these files.
+Run only after a deliberate change to decisions:  python scripts/make_golden.py
+Both version numbers are normalised, so a new release alone does not change these files. They were last
+written by the released Certivyn 0.1.0: while they stay unchanged, later versions decide exactly as 0.1.0 did.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ GOLDEN = ROOT / "tests" / "golden"
 
 def decision_line(decision) -> str:
     data = decision.model_dump(mode="json")
-    data["concordyn_version"] = "(normalised)"
+    data["concordyn_version"] = data["certivyn_version"] = "(normalised)"
     return json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
 

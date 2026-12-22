@@ -1,4 +1,4 @@
-"""MCP server: seven tools, all labelled read-only and closed-world, used the way an MCP client does."""
+"""MCP server: eleven tools, all labelled read-only and closed-world, used the way an MCP client does."""
 
 import asyncio
 import json
@@ -24,10 +24,11 @@ def _session(fn):
     return asyncio.run(go())
 
 
-def test_seven_tools_labelled_read_only():
+def test_eleven_tools_labelled_read_only():
     tools = _session(lambda c: c.list_tools())
-    assert sorted(t.name for t in tools) == ["explain_decision", "gate_release", "gate_run", "gate_runs",
-                                             "list_policies", "record_review", "validate_policy"]
+    assert sorted(t.name for t in tools) == [
+        "compare_runs", "explain_decision", "gate_release", "gate_run", "gate_runs", "get_metric_trend",
+        "list_policies", "list_runs", "record_review", "validate_policy", "verify_history"]
     for t in tools:
         wire = t.annotations.model_dump(mode="json", by_alias=True, exclude_none=True)
         assert wire.get("title"), t.name
@@ -86,3 +87,35 @@ def test_decisions_over_mcp_match_python(agent_runs):
     over_mcp = _session(lambda c: c.call_tool("gate_run", {"run": runs[3], "policy": AGENT, "sources": sources}))
     direct = gate_run(runs[3], example(AGENT), sources=sources).model_dump(mode="json")
     assert json.dumps(over_mcp.structured_content, sort_keys=True) == json.dumps(direct, sort_keys=True)
+
+
+def test_history_tools_read_the_configured_store_and_change_nothing(monkeypatch, tmp_path, reports):
+    from fastmcp.exceptions import ToolError
+
+    from certivyn import ResultStore, gate_release
+    from tests.conftest import SCREENER, example
+
+    monkeypatch.delenv("CERTIVYN_STORE", raising=False)
+    with pytest.raises(ToolError, match="CERTIVYN_STORE"):
+        _session(lambda c: c.call_tool("list_runs", {}))
+    path = tmp_path / "h.db"
+    monkeypatch.setenv("CERTIVYN_STORE", str(path))
+    with pytest.raises(ToolError, match="no history"):
+        _session(lambda c: c.call_tool("list_runs", {}))
+    with ResultStore(path) as store:
+        for run in ("template", "precise"):
+            report = reports[(SCREENING_PACKS[1], run)]
+            store.record_decision(gate_release(report, example(SCREENER), subject_id=run), report)
+    before = path.read_bytes()
+
+    async def go(c):
+        listed = await c.call_tool("list_runs", {"kind": "release"})
+        compared = await c.call_tool("compare_runs", {"first": "template", "second": 2})
+        trend = await c.call_tool("get_metric_trend", {"metric": "fnr"})
+        verified = await c.call_tool("verify_history", {})
+        return [r.structured_content for r in (listed, compared, trend, verified)]
+
+    listed, compared, trend, verified = _session(go)
+    assert listed["total"] == 2 and trend["change"] == "better" and verified["ok"] is True
+    assert compared["second"]["subject_id"] == "precise"
+    assert path.read_bytes() == before

@@ -18,5 +18,11 @@ These protect honest, correct use and will not be removed:
 - Certivyn does not replace clinical validation, regulatory review, institutional governance or
   human oversight.
 
-Not in release 0.1, and planned: stored run history and trends, access control and tenants, exported
-audit events (0.2); orchestration and critics (0.3); memory with provenance (0.4); domain modules (0.5).
+Run history (0.2, in development):
+
+- It shows tampering but does not prevent it, and a history rewritten from end to end is caught only by a head
+  saved elsewhere. See [history.md](history.md).
+- Run decisions can quote values from the run, so a history of real live runs is patient data.
+- Projects and tenants are labels, not access control.
+
+Planned: alerts, access control and exported audit events (0.2); orchestration and critics (0.3); memory with provenance (0.4); domain modules (0.5).

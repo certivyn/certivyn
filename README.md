@@ -80,9 +80,25 @@ print(explain_decision(decision))  # the reasons, in plain words
 
 Your own runs with your own policy, end to end: [examples/gate_your_own_runs.py](examples/gate_your_own_runs.py).
 
-From an MCP client: run `certivyn-mcp`. Seven tools (`gate_run`, `gate_runs`, `gate_release`,
+From an MCP client: run `certivyn-mcp`. Seven gate tools (`gate_run`, `gate_runs`, `gate_release`,
 `record_review`, `explain_decision`, `list_policies`, `validate_policy`), all labelled read-only:
 they compute and return, and store or send nothing. See [docs/mcp_tools.md](docs/mcp_tools.md).
+
+### Run history (new in 0.2, in development)
+
+Not on PyPI yet: `pip install "certivyn[mcp] @ git+https://github.com/certivyn/certivyn"`. Add `--store` to keep
+decisions, reviews and summary numbers in one local file, then ask what changed and whether the record is intact:
+
+```
+certivyn gate-release --pack eligibility-screening-t2d-synthetic-v1 template --policy eligibility-screener --subject v1 --store history.db
+certivyn gate-release --pack eligibility-screening-t2d-synthetic-v1 precise --policy eligibility-screener --subject v2 --store history.db
+certivyn compare v1 v2 --store history.db
+certivyn trend gap.fnr.obesity_flag --store history.db
+certivyn verify-history --store history.db
+```
+
+Each record is chained to the one before it, so a changed or deleted record shows. What that can and cannot prove:
+[docs/history.md](docs/history.md).
 
 ## Policies
 
@@ -122,7 +138,7 @@ judged. Certivyn does not replace clinical validation, regulatory review or huma
 [ProtoScreen](https://github.com/certivyn/protoscreen) showed the problem on one task.
 [Concordyn](https://github.com/certivyn/concordyn) measures it
 ([live demo](https://concordyn.streamlit.app)). Certivyn turns measurements into decisions. Next
-releases: run history and monitoring (0.2), then orchestration, memory and domain modules.
+releases: run history and monitoring (0.2, under way), then orchestration, memory and domain modules.
 
 Maintainer: Emmanuel Fle Chea ([LinkedIn](https://www.linkedin.com/in/emmanuel-fle-chea) ·
 [X](https://x.com/EmmanuelFleChea)). Issues and feedback welcome.

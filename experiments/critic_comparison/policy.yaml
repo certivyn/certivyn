@@ -1,5 +1,5 @@
 policy_id: critic-comparison
-version: 1
+version: 2
 description: >
   For the comparison only. Every issue is sent back, so both retry groups get the same chances. The checks use only
   what the agent is told in its task: they never contain a value it has to find, so no report can give an answer away.
@@ -24,6 +24,8 @@ run_gate:
           - {tool_name: read_protocol}
           - {tool_name: read_visit}
           - {tool_name: read_history}
+          - {tool_name: read_letters}
           - {tool_name: read_medications}
           - {tool_name: read_labs}
+          - {tool_name: read_nursing}
           - {tool_name: record_criterion}

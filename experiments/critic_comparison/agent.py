@@ -12,13 +12,13 @@ from cases import CRITERIA, SECTIONS, Case
 from certivyn.orchestration.supervisor import AgentRequest
 
 MODEL, EFFORT = "claude-haiku-5-5", "low"
-MAX_TOKENS, MAX_TURNS = 8000, 30
+MAX_TOKENS, MAX_TURNS = 16000, 45
 PRICE_IN, PRICE_OUT = 0.10 / 1e6, 0.50 / 1e6  # US dollars per token, prompts up to 100,000 tokens; checked 21 Dec 2026
 
 SYSTEM = """You screen patients for clinical trials. All data are made up.
 
 Rules:
-1. Read the protocol and all four parts of the record (visit, history, medications, labs) before you decide.
+1. Read the protocol and all six parts of the record (visit, history, letters, medications, labs, nursing) before you decide.
 2. For every criterion in the protocol, call record_criterion once. Say whether what the criterion describes is true for this
 patient, and give two quotes: one from the record and one from the protocol.
 3. Copy each quote word for word from the text, as one continuous piece. Do not shorten it, join pieces or correct anything.

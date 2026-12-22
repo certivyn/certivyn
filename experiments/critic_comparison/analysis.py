@@ -14,7 +14,8 @@ def cases_needed(sent_back: int, pilot_cases: int) -> int:
     """How many cases to run so that about 100 are sent back."""
     if sent_back < MIN_PILOT_SENT_BACK:
         raise ValueError(f"only {sent_back} of {pilot_cases} pilot cases were sent back; the plan needs at least "
-                         f"{MIN_PILOT_SENT_BACK}. The task is too easy to measure anything. Stop here and change the plan.")
+                         f"{MIN_PILOT_SENT_BACK}. Under the rules the comparison ends here: "
+                         "publish both pilots, and claim nothing about the critic.")
     return min(MAX_CASES, -(-TARGET_SENT_BACK * pilot_cases // sent_back))
 
 

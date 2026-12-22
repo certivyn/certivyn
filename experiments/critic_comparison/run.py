@@ -1,4 +1,4 @@
-"""Run the critic comparison. Steps: pilot, plan, full, report. Only pilot and full call the API and cost money.
+"""Run the critic comparison (second version). Steps: pilot, plan, full, report. Only pilot and full call the API and cost money.
 
     python experiments/critic_comparison/run.py pilot --env-file ../protoscreen/.env
 """
@@ -25,9 +25,9 @@ from certivyn import gate_run, load_policy  # noqa: E402
 from certivyn.orchestration import RuleCritic, Supervisor  # noqa: E402
 from certivyn.orchestration.supervisor import AgentRequest  # noqa: E402
 
-SEED = 20261221
+SEED = 20261222
 PILOT_CASES = 20
-LIMITS = {"pilot": 0.50, "full": 10.00}  # US dollars, approved on 21 December 2026
+LIMITS = {"pilot": 0.50, "full": 10.00}  # US dollars, approved on 21 December 2026, and kept for the second version
 FROZEN = ("PROTOCOL.md", "agent.py", "analysis.py", "cases.py", "policy.yaml", "run.py")
 POLICY = load_policy(HERE / "policy.yaml")
 
@@ -138,7 +138,7 @@ def _client(env_file: Optional[Path]) -> Any:
         from anthropic import Anthropic
     except ImportError:
         raise StopRun("this step needs the Anthropic package: pip install -r experiments/critic_comparison/requirements.txt") from None
-    return Anthropic(api_key=_key(env_file), max_retries=4, timeout=120)
+    return Anthropic(api_key=_key(env_file), max_retries=4, timeout=300)
 
 
 def _checked_plan(results: Path) -> dict[str, Any]:
@@ -151,7 +151,7 @@ def _checked_plan(results: Path) -> dict[str, Any]:
     return plan
 
 
-def main(argv: Optional[list[str]] = None, *, client: Any = None, results: Path = HERE / "results") -> int:
+def main(argv: Optional[list[str]] = None, *, client: Any = None, results: Path = HERE / "results_2") -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("step", choices=["pilot", "plan", "full", "report"])
     ap.add_argument("--env-file", type=Path, help="a .env file with ANTHROPIC_API_KEY")
@@ -188,7 +188,7 @@ def main(argv: Optional[list[str]] = None, *, client: Any = None, results: Path 
                 plan = {"cases": n, "pilot_sent_back": sent, "pilot_cases": PILOT_CASES, "seed": SEED, "model": MODEL, "effort": EFFORT,
                         "limit_usd": LIMITS["full"], "files": frozen_files()}
                 plan_file.write_text(json.dumps(plan, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
-                print("Plan fixed in results/plan.json. Commit and push it before the full run.")
+                print("Plan fixed in results_2/plan.json. Commit and push it before the full run.")
             return 0
         plan, rows = _checked_plan(results), read_rows(full_file)
         found = analyse(rows, plan["cases"])

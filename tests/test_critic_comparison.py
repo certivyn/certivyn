@@ -94,21 +94,21 @@ def test_when_the_report_makes_no_difference_nothing_is_claimed(tmp_path):
 
 def test_too_easy_a_task_stops_the_comparison(tmp_path, capsys):
     assert go("pilot", tmp_path, FakeAPI(lambda *_: True)) == 1
-    assert "too easy" in capsys.readouterr().err and go("plan", tmp_path) == 1 and not (tmp_path / "plan.json").exists()
+    assert "comparison ends here" in capsys.readouterr().err and go("plan", tmp_path) == 1 and not (tmp_path / "plan.json").exists()
 
 
 def test_the_money_limit_holds_and_the_run_continues(tmp_path, monkeypatch, capsys):
     api = FakeAPI(helped)
-    monkeypatch.setitem(run_module.LIMITS, "pilot", 0.03)
+    monkeypatch.setitem(run_module.LIMITS, "pilot", 0.05)
     assert go("pilot", tmp_path, api) == 1 and "limit" in capsys.readouterr().err
     costs = [json.loads(x)["usd"] for x in (tmp_path / "pilot_cost.jsonl").read_text(encoding="utf-8").splitlines()]
-    assert 0 < sum(costs) <= 0.03 and len(costs) == api.calls
+    assert 0 < sum(costs) <= 0.05 and len(costs) == api.calls
     kept = len(run_module.read_rows(tmp_path / "pilot.jsonl"))
     assert 0 < kept < 20
     # Running it again may fit in a few small calls, but what was spent is remembered: the total never passes the limit.
     assert go("pilot", tmp_path, api) == 1
     costs = [json.loads(x)["usd"] for x in (tmp_path / "pilot_cost.jsonl").read_text(encoding="utf-8").splitlines()]
-    assert sum(costs) <= 0.03 and len(costs) == api.calls
+    assert sum(costs) <= 0.05 and len(costs) == api.calls
     monkeypatch.setitem(run_module.LIMITS, "pilot", 0.50)
     assert go("pilot", tmp_path, api) == 0
     rows = run_module.read_rows(tmp_path / "pilot.jsonl")
@@ -165,7 +165,7 @@ def test_a_report_never_contains_anything_the_agent_had_to_find():
 def test_every_rule_the_gate_checks_is_in_the_instructions():
     needed = {r["tool_name"] for rule in run_module.POLICY.run_gate.check_settings["required_before"] for r in rule["requires"]}
     assert needed == {t["name"] for t in agent_module.TOOLS} - {"submit_decision"}
-    for words in ("Read the protocol and all four parts", "word for word", "before you decide", "repeating the patient ID, protocol ID and screening date"):
+    for words in ("Read the protocol and all six parts", "word for word", "before you decide", "repeating the patient ID, protocol ID and screening date"):
         assert words in agent_module.SYSTEM
 
 
@@ -179,42 +179,90 @@ def _months_ago(d, months):
 
 
 def answers_from_the_text(case):
-    """Work the answers out again from the text alone, without the numbers that generated it."""
-    p, s = case.sources["protocol"], case.sources
+    """Work the answers out again from the text alone (before the typing mistakes), without the numbers that generated it."""
+    s, p = case.clean, case.clean["protocol"]
     find = lambda pattern, text: re.search(pattern, text, re.S).groups()  # noqa: E731
+    num = lambda pattern, text: float(find(pattern, text)[0])  # noqa: E731
+    on = lambda pattern, text: _date(find(pattern + r" (\d\d \w{3} \d{4})", text)[0])  # noqa: E731
     today = datetime.fromisoformat(case.screening_date).date()
-    born = _date(find(r"Date of birth: (.+?)\.", s["visit"])[0])
+    born = on("DOB", s["visit"])
     age = today.year - born.year - ((today.month, today.day) < (born.month, born.day))
     lo, hi = map(int, find(r"Age (\d+) to (\d+)", p))
     a, b = map(float, find(r"between ([\d.]+)% and ([\d.]+)%", p))
 
     def latest(name):
-        rows = {x[0]: float(re.match(r"[\d.]+", x[2]).group()) for x in (r.split(" | ") for r in s["labs"].splitlines()[1:]) if x[1] == name}
+        rows = {x[0]: x[2] for x in (r.split(" | ") for r in s["labs"].splitlines()[1:]) if x[1] == name}
+        assert len(rows) == 3
         for wrong in re.findall(rf"The {name} result of (.+?) was reported in error", s["labs"]):
             del rows[wrong]
-        return rows[max(rows, key=_date)]
+        text = rows[max(rows, key=_date)]
+        return float(re.match(r"[\d.]+", text).group()), text
 
-    height, weight = map(float, find(r"Height (\d+) cm; weight ([\d.]+) kg", s["visit"]))
-    allergy = find(r"hypersensitivity to (.+?),", p)[0]
+    height, weight = map(float, find(r"Height today (\d+) cm, weight today ([\d.]+) kg", s["visit"]))
+    readings = [int(x) for x in re.findall(r"(\d+)/\d+", find(r"quiet rest: (.+?) mmHg", s["visit"])[0])]
+    per_day, days = map(int, find(r"drinks (\d+) units on each of (\d+) days", s["visit"]))
+    alt, alt_text = latest("ALT")
+    within = lambda months: _months_ago(today, months)  # noqa: E731
     return {
         "i1": lo <= age <= hi,
-        "i2": _date(find(r"diagnosed on (.+?) in clinic", s["history"])[0]) <= _months_ago(today, int(find(r"at least (\d+) months", p)[0])),
-        "i3": latest("eGFR") >= int(find(r"at least (\d+) mL", p)[0]), "i4": a <= latest("HbA1c") <= b,
-        "e1": _date(find(r"on (\d\d \w{3} \d{4}), treated", s["history"])[0]) > _months_ago(today, int(find(r"within the (\d+) months", p)[0])),
-        "e2": (today - _date(find(r"last dose taken (.+?)\.", s["medications"])[0])).days <= int(find(r"within the (\d+) days", p)[0]),
-        "e3": weight / (height / 100) ** 2 >= float(find(r"\(BMI\) of ([\d.]+)", p)[0]),
-        "e4": f"swelling with {allergy}" in s["history"]}
+        "i2": on("first diagnosed on", s["history"]) <= within(int(num(r"at least (\d+) months", p))),
+        "i3": latest("eGFR")[0] >= num(r"at least (\d+) mL", p), "i4": a <= latest("HbA1c")[0] <= b,
+        "i5": latest("Haemoglobin")[0] / 10 >= num(r"at least ([\d.]+) g/dL", p),
+        "i6": latest("Platelets")[0] >= num(r"Platelet count of at least (\d+)", p),
+        "i7": alt <= 3 * num(r"limit of normal (\d+)", alt_text), "i8": 3.5 <= latest("Potassium")[0] <= 5.3,
+        "i9": len(readings) == 3 and sum(readings) / 3 < 160,
+        "i10": num(r"LETTER 2.*?fraction now (\d+)%", s["letters"]) >= num(r"\(LVEF\) of at least (\d+)%", p),
+        "i11": (today - on("Dose last adjusted on", s["medications"])).days >= 7 * num(r"for at least (\d+) weeks", p),
+        "i12": weight >= 50, "i13": on("signed by the patient on", s["nursing"]) <= today,
+        "e1": on("on", s["history"].splitlines()[1]) > within(int(num(r"participant within the (\d+) months", p))),
+        "e2": (today - on("last dose taken on", s["medications"])).days <= num(r"\) taken within the (\d+) days", p),
+        "e3": weight / (height / 100) ** 2 >= num(r"\(BMI\) of ([\d.]+)", p),
+        "e4": f"swelling after {find(r'hypersensitivity to (.+?),', p)[0]}" in s["history"],
+        "e5": on("general anaesthesia on", s["history"]) > within(3),
+        "e6": (today - on("investigational product was taken on", s["letters"])).days <= 90,
+        "e7": on("last cigarette smoked on", s["visit"]) > within(6), "e8": num(r"acute changes, QTcF (\d+)", s["visit"]) > 470,
+        "e9": per_day * days > 14, "e10": (today - on("last capsule taken on", s["medications"])).days <= 14,
+        "e11": on("carcinoma diagnosed on", s["history"]) > within(60),
+        "e12": (today - on(r"\(live\) given on", s["nursing"])).days <= 28}
+
+
+ALL_CASES = make_cases("full", 400, run_module.SEED) + make_cases("pilot", 20, run_module.SEED)
 
 
 def test_every_right_answer_agrees_with_the_text():
-    cases = make_cases("full", 400, run_module.SEED) + make_cases("pilot", 20, run_module.SEED)
-    for case in cases:
+    for case in ALL_CASES:
         got = answers_from_the_text(case)
         assert got == case.answers, case.case_id
         ok = all(got[c] for c in CRITERIA if c[0] == "i") and not any(got[c] for c in CRITERIA if c[0] == "e")
         assert case.label == ("eligible" if ok else "ineligible")
-    assert 160 < sum(c.label == "eligible" for c in cases[:400]) < 240
-    assert {c for x in cases for c in CRITERIA if x.answers[c] != (c[0] == "i")} == set(CRITERIA)
+    assert 160 < sum(c.label == "eligible" for c in ALL_CASES[:400]) < 240
+    assert {c for x in ALL_CASES for c in CRITERIA if x.answers[c] != (c[0] == "i")} == set(CRITERIA)
+
+
+def test_typing_mistakes_never_touch_what_decides_an_answer():
+    changed = words = 0
+    for case in ALL_CASES:
+        assert case.sources["protocol"] == case.clean["protocol"]
+        for part in SECTIONS:
+            clean, messy = case.clean[part].split(" "), case.sources[part].split(" ")
+            assert len(clean) == len(messy) and case.clean[part].count("\n") == case.sources[part].count("\n")
+            words += len(clean)
+            for a, b in zip(clean, messy, strict=True):
+                if a != b:
+                    changed += 1
+                    assert re.sub("[A-Za-z]", "", a) == re.sub("[A-Za-z]", "", b)  # numbers and signs stay the same
+                    for x, y in zip(re.split("[^A-Za-z]+", a), re.split("[^A-Za-z]+", b), strict=True):
+                        # one inner letter swapped, dropped or doubled, never in a short word such as a month, a unit or "no"
+                        assert x == y or (len(x) >= 5 and x[0] == y[0] and x[-1] == y[-1] and abs(len(x) - len(y)) <= 1
+                                          and (sorted(x) == sorted(y) or set(y) <= set(x)))
+                        assert x == y or x.lower() not in {"never", "without", "since", "stopped", "error", "disregarded", *("brother", "mother", "father", "sister")}
+    assert 0.03 < changed / words < 0.08
+
+
+def test_the_two_pilots_are_kept_apart_and_the_first_is_published():
+    first = run_module.read_rows(FOLDER / "results" / "pilot.jsonl")
+    assert len(first) == 20 and all(r["first"]["outcome"] == "allow" and r["first"]["label"] == r["gold"] for r in first)
+    assert run_module.main.__kwdefaults__["results"].name == "results_2"
 
 
 def test_a_changed_results_file_or_rule_is_found(tmp_path, monkeypatch, capsys):
@@ -266,7 +314,7 @@ def test_the_interval_and_the_number_of_cases():
     # By hand: 20/102 plus or minus 1.96 * sqrt(41 - 400/102) / 102
     assert diff == 0.2 and low == pytest.approx(0.0791, abs=1e-3) and high == pytest.approx(0.3131, abs=1e-3)
     assert [analysis.cases_needed(k, 20) for k in (5, 8, 10, 20)] == [400, 250, 200, 100]
-    with pytest.raises(ValueError, match="too easy"):
+    with pytest.raises(ValueError, match="comparison ends here"):
         analysis.cases_needed(4, 20)
 
 

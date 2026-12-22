@@ -49,7 +49,8 @@ run. It can only explain what Concordyn checks, so it says nothing about whether
 Any object with a `name` and a `critique` method can replace it. A report about another decision, or one that points to
 steps the run does not have, is refused and the run goes to a person. `critic=None` retries without advice.
 
-**Whether this advice makes agents better has not been shown yet.** That is the comparison planned for 0.3.
+**This advice has not been shown to make agents better.** We tried to measure it, but too few runs were sent back to
+compare anything. The rules and every run are in [the experiment](https://github.com/certivyn/certivyn/tree/main/experiments/critic_comparison).
 
 The report also works without the loop, in Python (`critique_run`), over MCP (`critique_run`) and from the command line:
 

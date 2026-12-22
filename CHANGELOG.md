@@ -5,8 +5,9 @@
 - **Supervisor** (`certivyn.orchestration`, optional install `certivyn[orchestration]`): one LangGraph workflow that runs
   agent, gate and critic until the gate allows the output or a named person decides. Retries follow the policy's
   `max_refinements`. A waiting run can be saved to a file and resumed after a restart.
-- **Critic interface and `AttributionReport`**, with a built-in critic that follows rules and calls no model. Whether its
-  advice improves agents is still to be measured.
+- **Critic interface and `AttributionReport`**, with a built-in critic that follows rules and calls no model. Its advice
+  has not been shown to improve agents: the planned comparison ended after two pilots, because too few runs were sent
+  back to measure it. Rules, code and every run are in `experiments/critic_comparison/`.
 - An agent cannot change what it is checked against, and a broken agent or critic goes to a person.
 - LangSmith tracing is switched off during a run, whatever the environment says.
 - **`critique_run`** gives the critic's report without the loop: in Python, over MCP, and as `certivyn critique`.

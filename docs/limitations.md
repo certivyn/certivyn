@@ -28,8 +28,10 @@ Run history (new in 0.2):
 
 Orchestration (0.3, in development):
 
-- Whether the critic's advice makes agents better has not been measured yet. The comparison is part of 0.3.
+- **The critic's advice has not been shown to make agents better.** A comparison was planned, but in its two pilots the
+  gate sent back too few runs (0 and 3 of 20) to measure it, so it ended there. See
+  [the experiment](https://github.com/certivyn/certivyn/tree/main/experiments/critic_comparison).
 - A saved run holds the task, the sources and every try, so with real patients it is patient data. See
   [orchestration.md](orchestration.md).
 
-Planned: single sign-on and OpenTelemetry export as add-ons; the critic comparison (0.3); memory with provenance (0.4); domain modules (0.5).
+Planned: single sign-on and OpenTelemetry export as add-ons; memory with provenance (0.4); domain modules (0.5).

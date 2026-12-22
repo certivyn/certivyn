@@ -259,10 +259,16 @@ def test_typing_mistakes_never_touch_what_decides_an_answer():
     assert 0.03 < changed / words < 0.08
 
 
-def test_the_two_pilots_are_kept_apart_and_the_first_is_published():
+def test_both_pilots_are_published_and_the_second_still_checks_out(capsys):
     first = run_module.read_rows(FOLDER / "results" / "pilot.jsonl")
     assert len(first) == 20 and all(r["first"]["outcome"] == "allow" and r["first"]["label"] == r["gold"] for r in first)
-    assert run_module.main.__kwdefaults__["results"].name == "results_2"
+    results = run_module.main.__kwdefaults__["results"]
+    assert results.name == "results_2" and run_module.main(["plan"]) == 1  # gates every saved run again, free
+    shown = capsys.readouterr()
+    assert "3 of 20 pilot cases were sent back" in shown.out and "comparison ends here" in shown.err
+    second = run_module.read_rows(results / "pilot.jsonl")
+    assert len(second) == 20 and all(r["first"]["label"] == r["gold"] for r in second)
+    assert not (results / "plan.json").exists()
 
 
 def test_a_changed_results_file_or_rule_is_found(tmp_path, monkeypatch, capsys):

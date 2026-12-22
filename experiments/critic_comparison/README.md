@@ -3,6 +3,9 @@
 Does the critic's report help an agent fix its run? The rules are in [PROTOCOL.md](PROTOCOL.md), fixed before the run. All patients and
 trials are made up. This folder is not part of the installed package.
 
+**Outcome: the comparison ended after its second pilot, without an answer.** Only 3 of 20 runs were sent back, and the rules needed 5. Nothing
+is claimed about the critic: see [results_2/README.md](results_2/README.md).
+
 This is the second and last version of the task. In the first pilot (`results/`), none of 20 runs was sent back, so there was nothing to
 compare: see [results/README.md](results/README.md). The second version writes to `results_2/`.
 

@@ -103,6 +103,12 @@ Each record is chained to the one before it, so a changed or deleted record show
 [docs/history.md](docs/history.md). API keys let agents save, and people review, over MCP:
 [docs/access.md](docs/access.md).
 
+### Orchestration (new in 0.3, in development)
+
+Not on PyPI yet: `pip install "certivyn[orchestration] @ git+https://github.com/certivyn/certivyn"`. A `Supervisor` runs the
+loop: your agent works, the gate checks, a critic says what to fix, and the agent tries again, until the gate allows the output
+or a named person decides. [docs/orchestration.md](docs/orchestration.md).
+
 ## Policies
 
 Every threshold lives in a YAML policy that people can read, review and version. A bad policy is
@@ -142,7 +148,7 @@ judged. Certivyn does not replace clinical validation, regulatory review or huma
 [ProtoScreen](https://github.com/certivyn/protoscreen) showed the problem on one task.
 [Concordyn](https://github.com/certivyn/concordyn) measures it
 ([live demo](https://concordyn.streamlit.app)). Certivyn turns measurements into decisions. Next
-releases: orchestration, memory and domain modules.
+releases: orchestration (0.3, under way), then memory and domain modules.
 
 Maintainer: Emmanuel Fle Chea ([LinkedIn](https://www.linkedin.com/in/emmanuel-fle-chea) ·
 [X](https://x.com/EmmanuelFleChea)). Issues and feedback welcome.

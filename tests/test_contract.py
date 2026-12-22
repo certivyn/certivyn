@@ -6,6 +6,7 @@ run, in both gates, and fails if any path read is not in the contract.
 
 import certivyn.gate.release_gate as release_module
 import certivyn.gate.run_gate as run_module
+import certivyn.orchestration.critic as critic_module
 import certivyn.storage.measurements as measurements_module
 from certivyn import gate_release, gate_runs
 from certivyn.gate.contract import CHECK_RUNS_FIELDS, ContractReader, allowed_report_paths
@@ -47,6 +48,16 @@ def test_the_run_gate_reads_only_contract_fields(agent_runs, monkeypatch):
     # The planted pack exercises every issue code, so every evidence path was read.
     assert {"runs[].issues[]", "runs[].facts[].status", "runs[].failed_steps[]",
             "runs[].checks_before_acting.steps[].missing[]", "runs[].quotes[].status"} <= USED
+
+
+def test_the_critic_reads_only_contract_fields(agent_runs, monkeypatch):
+    monkeypatch.setattr(critic_module, "ContractReader", Recording)
+    USED.clear()
+    policy = example(AGENT)
+    for runs, sources in agent_runs.values():
+        for run, decision in zip(runs, gate_runs(runs, policy, sources=sources)):
+            critic_module.RuleCritic().critique(run, decision, policy=policy, sources=sources)
+    assert USED and USED <= CHECK_RUNS_FIELDS, sorted(USED - CHECK_RUNS_FIELDS)
 
 
 def test_the_planted_pack_covers_every_issue_code(agent_runs):

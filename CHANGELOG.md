@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0 (in development)
+
+- **Supervisor** (`certivyn.orchestration`, optional install `certivyn[orchestration]`): one LangGraph workflow that runs
+  agent, gate and critic until the gate allows the output or a named person decides. Retries follow the policy's
+  `max_refinements`. A waiting run can be saved to a file and resumed after a restart.
+- **Critic interface and `AttributionReport`**, with a built-in critic that follows rules and calls no model. Whether its
+  advice improves agents is still to be measured.
+- An agent cannot change what it is checked against, and a broken agent or critic goes to a person.
+- LangSmith tracing is switched off during a run, whatever the environment says.
+- The gate's decisions, the command line and the MCP tools are unchanged.
+
 ## 0.2.0 (2026-12-21)
 
 - **Run history** (`ResultStore`, `--store`): decisions, reviews and each release report's summary numbers in one

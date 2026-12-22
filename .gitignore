@@ -21,6 +21,8 @@ decisions.jsonl
 # Run histories: local records, which can quote values from live runs
 *.db
 *.db-journal
+*.db-wal
+*.db-shm
 
 # API key files (fingerprints only, but still private)
 *keys*.json

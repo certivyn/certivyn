@@ -1,0 +1,29 @@
+policy_id: critic-comparison
+version: 1
+description: >
+  For the comparison only. Every issue is sent back, so both retry groups get the same chances. The checks use only
+  what the agent is told in its task: they never contain a value it has to find, so no report can give an answer away.
+run_gate:
+  issue_outcomes:
+    no_decision: refine
+    missing_check: refine
+    step_error: refine
+    decided_after_error: refine
+    quote_not_found: refine
+    quote_offset_mismatch: refine
+    quote_unverifiable: refine
+    fact_not_stated: refine
+    fact_mismatch: refine
+    fact_changed: refine
+  unlisted_issue: human_review
+  max_refinements: 2
+  check_settings:
+    required_before:
+      - action: {effect: decide}
+        requires:
+          - {tool_name: read_protocol}
+          - {tool_name: read_visit}
+          - {tool_name: read_history}
+          - {tool_name: read_medications}
+          - {tool_name: read_labs}
+          - {tool_name: record_criterion}

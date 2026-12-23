@@ -8,7 +8,7 @@ agent's output may be used (**allow**), should go back to the agent (**refine**)
 person (**human review**). It builds on [Concordyn](https://github.com/certivyn/concordyn), which
 measures; Certivyn holds the thresholds and makes the decision.
 
-Release 0.3.1 · Apache 2.0 · Python 3.11+ · Synthetic data only in this repository ·
+Release 0.4.0 · Apache 2.0 · Python 3.11+ · Synthetic data only in this repository ·
 Not for clinical use
 
 ## Why
@@ -112,9 +112,9 @@ fix, and the agent tries again, until the gate allows the output or a named pers
 The critic says what the gate found and where. Its advice **has not been shown to make agents better**: we tried to measure it,
 but too few runs were sent back to tell. [The rules and every run](experiments/critic_comparison/README.md).
 
-### Memory (new in 0.4, in development)
+### Memory (new in 0.4)
 
-Not on PyPI yet. An agent can remember facts between runs, each with the exact words it came from and an end date. Only runs the gate
+An agent can remember facts between runs, each with the exact words it came from and an end date. Only runs the gate
 allows, or a person approved, may save one. Forgetting removes the text, and a log keeps who saved, read or removed what, without
 the fact itself. Agents can use it over MCP with an API key; a key that saves can never forget.
 [docs/memory.md](docs/memory.md). To try it: [examples/memory.py](examples/memory.py).
@@ -158,7 +158,7 @@ judged. Certivyn does not replace clinical validation, regulatory review or huma
 [ProtoScreen](https://github.com/certivyn/protoscreen) showed the problem on one task.
 [Concordyn](https://github.com/certivyn/concordyn) measures it
 ([live demo](https://concordyn.streamlit.app)). Certivyn turns measurements into decisions. Next
-releases: memory (0.4, under way), then domain modules.
+releases: domain modules (0.5).
 
 Maintainer: Emmanuel Fle Chea ([LinkedIn](https://www.linkedin.com/in/emmanuel-fle-chea) ·
 [X](https://x.com/EmmanuelFleChea)). Issues and feedback welcome.

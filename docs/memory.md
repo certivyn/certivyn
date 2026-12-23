@@ -1,6 +1,6 @@
 # Memory
 
-New in 0.4 (in development). An agent can remember facts between runs, each with the exact words it came from, an end date, and a
+New in 0.4. An agent can remember facts between runs, each with the exact words it came from, an end date, and a
 log of who used it.
 
 **To try it now:** copy [examples/memory.py](https://github.com/certivyn/certivyn/blob/main/examples/memory.py) and run it. It needs no API key and no network.
@@ -93,6 +93,12 @@ when the server has API keys ([access.md](access.md)). An agent is not believed 
 - **A key that saves cannot forget,** so an agent cannot erase its own tracks.
 
 `purge` is on the command line and in Python only: someone should first check that nothing must be kept.
+
+## Why these rules
+
+Memory access has separate permissions to read, save and forget. A key that saves facts can neither forget them nor record reviews.
+The server's owner, not the agent, chooses the gate policy for saving. A person's approval counts only if it is in the run history.
+Facts can belong to one site, so the same patient code at two sites is never mixed.
 
 ## Command line
 

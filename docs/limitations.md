@@ -34,7 +34,7 @@ Orchestration (new in 0.3):
 - A saved run holds the task, the sources and every try, so with real patients it is patient data. See
   [orchestration.md](orchestration.md).
 
-Memory (0.4, in development):
+Memory (0.4):
 
 - The memory checks that a fact's quote is in its source, not that the value says what the quote says.
 - Forgetting removes the text from the memory file. It cannot reach backups or other copies. See [memory.md](memory.md).

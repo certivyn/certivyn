@@ -5,6 +5,10 @@
 - **Memory** (`certivyn.memory`, `certivyn memory`): facts an agent may keep between runs. Each has an exact quote from its source and an
   end date. Only a run the gate allows, or a person approved, may save one. A read names one subject and a reason. Forgetting
   overwrites the text and spreads to facts built from it. A chained log records every use, never the fact itself.
+- **Five memory tools over MCP**, only with API keys: `store_fact`, `retrieve_facts`, `get_provenance`, `forget`, `audit_retrievals`. New
+  permissions `memory-read`, `memory-save` and `memory-forget`; one key cannot both save and forget. Keys made earlier keep working
+  and cannot open the memory. The server's owner chooses the gate policy, and a person's approval must be in the run history.
+- Facts can belong to a tenant (a team or site), and are never mixed.
 - The gate's decisions are unchanged.
 
 ## 0.3.1 (2026-12-23)

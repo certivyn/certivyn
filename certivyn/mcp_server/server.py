@@ -6,6 +6,9 @@ labelled read-only, idempotent and closed-world.
 With CERTIVYN_KEYS_FILE set, every call needs a valid API key, and three more tools can save to the history. They
 make the decision themselves: a client can never save a decision it made up. Over HTTP the key comes in the
 Authorization header; over stdio, in CERTIVYN_KEY. A history is never served over HTTP without keys.
+
+With CERTIVYN_MEMORY set as well, five tools use the memory. An agent is not believed about anything that matters: the
+server gates the run itself, under the one policy its owner chose (CERTIVYN_MEMORY_GATE), and looks up a person's approval in the run history.
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ from fastmcp.server.middleware import Middleware
 from certivyn import __version__
 from certivyn.access import AccessError, Authenticator, KeyFile, Principal
 from certivyn.gate import gate_benchmark, gate_release, gate_run, gate_runs
+from certivyn.memory import MemoryStore, MemoryStoreError, load_memory_policy
 from certivyn.orchestration.critic import critique_run
 from certivyn.policies import PolicyError, list_example_policies, load_policy, policy_sha256, validate_policy
 from certivyn.reporting import explain_decision as _explain
@@ -30,6 +34,7 @@ from certivyn.review import record_review as _record_review
 from certivyn.schemas.attribution import AttributionReport
 from certivyn.schemas.decision import GateDecision, ReviewRecord
 from certivyn.schemas.history import AlertList, HistoryCheck, HistoryEntry, MetricTrend, RunComparison, RunList
+from certivyn.schemas.memory import Forgotten, MemoryAudit, MemoryFact, NewFact, Provenance, Retrieval
 from certivyn.storage import ResultStore, StoreError
 from certivyn.storage import compare_runs as _compare
 from certivyn.storage import get_metric_trend as _trend
@@ -43,6 +48,7 @@ INSTRUCTIONS = (
     "version from a Concordyn benchmark report. Policies hold every threshold: give a policy inline, or the name "
     "of one from list_policies. The gate fails closed: anything it cannot judge goes to human review. "
     "critique_run says what an agent should fix in a run that was sent back. "
+    "If a memory is configured, store_fact keeps a fact with its exact quote and retrieve_facts returns one subject's facts. "
     "If a run history is configured, list_runs, compare_runs, get_metric_trend and verify_history read it. "
     "Synthetic data only. Not for clinical use."
 )
@@ -125,7 +131,7 @@ class _RequireKey(Middleware):
 def _allowed(permission: str) -> Optional[Principal]:
     who = _caller.get()
     if who is not None and permission not in who.permissions:
-        raise ToolError(f"access denied: this key may not {permission}")
+        raise ToolError(f"access denied: this key may not {permission.replace('memory-', 'use the memory to ')}")
     return who
 
 
@@ -166,6 +172,8 @@ def build_server(authenticator: Optional[Authenticator] = None, *, stdio_token: 
     if authenticator is not None:
         mcp.add_middleware(_RequireKey(authenticator, stdio_token))
         _add_saving_tools(mcp)
+        if os.environ.get("CERTIVYN_MEMORY"):
+            _add_memory_tools(mcp)
 
     @mcp.tool(annotations=_annotations("List gate policies"))
     def list_policies() -> list[dict[str, Any]]:
@@ -327,6 +335,93 @@ def _add_saving_tools(mcp: FastMCP) -> None:
         return _with_store(save, read_only=False)
 
 
+def _with_memory(permission: str, tenant_id: Optional[str], fn: Callable[[MemoryStore, str], Any], *,
+                 policy: bool = False) -> Any:
+    who = _allowed(permission)
+    if who is None:  # the tools are only added together with keys; this is a second lock
+        raise ToolError("access denied: the memory needs an API key")
+    tenant = _tenant(who, tenant_id)
+    rules = os.environ.get("CERTIVYN_MEMORY_POLICY")
+    if policy and not rules:
+        raise ToolError("no memory policy is configured: set CERTIVYN_MEMORY_POLICY to a file that says how long facts are kept")
+    try:
+        with MemoryStore(os.environ["CERTIVYN_MEMORY"], rules if policy else None, tenant_id=tenant,
+                         must_exist=not policy) as memory:
+            return fn(memory, who.label)
+    except (MemoryStoreError, StoreError, ValueError) as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _latest_review(decision: GateDecision, tenant_id: Optional[str]) -> Optional[ReviewRecord]:
+    """The last thing a person decided about this decision, from the run history. Never from the caller."""
+    path = os.environ.get("CERTIVYN_STORE")
+    if not path or not Path(path).exists():
+        return None
+    with ResultStore(path, read_only=True) as store:
+        if not store.verify().ok:
+            raise StoreError("not saved: the run history has been changed, so approvals in it cannot be trusted")
+        found = [e.review for e in store.entries() if e.tenant_id == tenant_id and e.review and e.review.decision_id == decision.decision_id]
+    return found[-1] if found else None
+
+
+def _add_memory_tools(mcp: FastMCP) -> None:
+    @mcp.tool(name="store_fact", annotations=_saving("Remember a fact"))
+    def store_fact_tool(fact: NewFact, run: dict[str, Any], sources: dict[str, str], attempt: int = 1,
+                        tenant_id: Optional[str] = None) -> MemoryFact:
+        """Remember one fact from one run. Every quote must be word for word in `sources`. The server gates the run itself,
+        under a policy its owner chose. If the gate does not allow the run, a person must have approved that decision in the run
+        history (save_run with the same policy and attempt, then save_review). The fact must be about the run's subject. If there is
+        already a fact with this key, name it in `replaces`. Needs a key that may save facts."""
+        def save(memory: MemoryStore, who: str) -> MemoryFact:
+            chosen = os.environ.get("CERTIVYN_MEMORY_GATE")
+            if not chosen:
+                raise ToolError("no gate policy is chosen for the memory: set CERTIVYN_MEMORY_GATE to a name from list_policies")
+            rules = _resolve(chosen)
+            review = _latest_review(gate_run(run, rules, sources=sources, attempt=attempt), memory.tenant_id)
+            return memory.save(fact, run=run, gate_policy=rules, sources=sources, attempt=attempt, review=review, recorded_by=who)
+
+        return _with_memory("memory-save", tenant_id, save, policy=True)
+
+    @mcp.tool(name="retrieve_facts", annotations=_saving("Read one subject's facts"))
+    def retrieve_facts_tool(subject_id: str, reason: str, keys: Optional[list[str]] = None, limit: Optional[int] = None,
+                            tenant_id: Optional[str] = None) -> Retrieval:
+        """One subject's current facts, newest first, with their quotes. `reason` (at least 10 characters) says why you need
+        them and is kept for good: leave patient details out of it. Ask only for the `keys` you need. Every read is logged,
+        so this is not labelled read-only. Needs a key that may read the memory."""
+        return _with_memory("memory-read", tenant_id, lambda m, who: m.retrieve(
+            subject_id, reason=reason, actor=who, keys=keys, limit=limit), policy=True)
+
+    @mcp.tool(name="get_provenance", annotations=_saving("Show where a fact came from"))
+    def get_provenance_tool(fact_id: str, reason: str, tenant_id: Optional[str] = None) -> Provenance:
+        """One fact and every fact it was built from, each with its quotes, run and gate decision. Logged like a read. Needs
+        a key that may read the memory."""
+        return _with_memory("memory-read", tenant_id, lambda m, who: m.provenance(fact_id, reason=reason, actor=who))
+
+    @mcp.tool(name="forget", annotations={**_saving("Forget facts"), "destructiveHint": True})
+    def forget_tool(reason: str, fact_id: Optional[str] = None, subject_id: Optional[str] = None,
+                    tenant_id: Optional[str] = None) -> Forgotten:
+        """Remove one fact and everything built from it, or all of one subject's facts. This cannot be undone. The log keeps
+        who, when and why, never the fact. Needs a key that may forget, which a key that may save never can."""
+        return _with_memory("memory-forget", tenant_id, lambda m, who: m.forget(
+            fact_id, subject_id=subject_id, reason=reason, actor=who))
+
+    @mcp.tool(name="audit_retrievals", annotations=_annotations("Who used the memory"))
+    def audit_retrievals_tool(subject_id: Optional[str] = None, fact_id: Optional[str] = None, actor: Optional[str] = None,
+                              kind: Optional[Literal["save", "read", "provenance", "forget", "purge"]] = None, limit: int = 50,
+                              tenant_id: Optional[str] = None) -> MemoryAudit:
+        """Who saved, read or removed facts, when and why, newest first, and whether the memory is intact. It never shows a
+        fact. `actor` is as it appears in the entries. Needs a key that may read the history."""
+        if not 1 <= limit <= 1000:
+            raise ToolError("limit is from 1 to 1000")
+
+        def audit(memory: MemoryStore, _: str) -> MemoryAudit:
+            check = memory.verify()
+            entries = memory.log(subject_id=subject_id, fact_id=fact_id, actor=actor, type=kind)
+            return MemoryAudit(total=len(entries), entries=entries[:limit], intact=check.ok, problem=check.problem)
+
+        return _with_memory("read", tenant_id, audit)
+
+
 def main() -> None:
     transport = os.environ.get("MCP_TRANSPORT", "stdio")
     stdio = transport == "stdio"
@@ -337,7 +432,18 @@ def main() -> None:
             authenticator.records()
         except AccessError as exc:
             raise SystemExit(f"certivyn-mcp: {exc}") from exc
+    elif os.environ.get("CERTIVYN_MEMORY"):
+        raise SystemExit("certivyn-mcp: a memory is not served without keys: set CERTIVYN_KEYS_FILE (make one with: certivyn "
+                         "keys add --file keys.json --actor NAME --allow memory-read)")
     elif os.environ.get("CERTIVYN_STORE") and not stdio:
         raise SystemExit("certivyn-mcp: a history is not served over the network without keys: set "
                          "CERTIVYN_KEYS_FILE (make one with: certivyn keys add --file keys.json --actor NAME)")
+    if os.environ.get("CERTIVYN_MEMORY"):  # a wrong setting should stop the server now, not an agent later
+        try:
+            if os.environ.get("CERTIVYN_MEMORY_POLICY"):
+                load_memory_policy(os.environ["CERTIVYN_MEMORY_POLICY"])
+            if os.environ.get("CERTIVYN_MEMORY_GATE"):
+                _resolve(os.environ["CERTIVYN_MEMORY_GATE"])
+        except (ValueError, ToolError) as exc:
+            raise SystemExit(f"certivyn-mcp: {exc}") from exc
     build_server(authenticator, stdio_token=os.environ.get("CERTIVYN_KEY") if stdio else None).run(transport=transport)

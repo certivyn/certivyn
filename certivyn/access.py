@@ -1,4 +1,4 @@
-"""API keys for the MCP server: who may read the history, save to it, or record a review.
+"""API keys for the MCP server: who may read the history, save to it, record a review, or use the memory.
 
 A key is 256 random bits, shown once. The key file holds only its SHA-256 fingerprint, which cannot be turned
 back into the key. `Authenticator` is the plug-in point: anything with an `authenticate(token)` method, such as a
@@ -18,7 +18,7 @@ from typing import Iterable, Literal, Optional, Protocol, Union
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-Permission = Literal["read", "save", "review"]
+Permission = Literal["read", "save", "review", "memory-read", "memory-save", "memory-forget"]
 PREFIX = "cvn_"
 
 
@@ -39,9 +39,13 @@ class Principal(_Strict):
     tenant_id: Optional[str] = None
 
     @model_validator(mode="after")
-    def _agents_do_not_review(self) -> "Principal":
+    def _duties_stay_apart(self) -> "Principal":
         if {"save", "review"} <= self.permissions:
             raise ValueError("one key cannot both save and review: an agent must not approve its own output")
+        if {"memory-save", "review"} <= self.permissions:
+            raise ValueError("one key cannot both review and save facts: an agent must not approve its own output")
+        if "memory-forget" in self.permissions and self.permissions & {"save", "memory-save"}:
+            raise ValueError("one key cannot both save and forget: an agent must not erase its own tracks")
         return self
 
     @property

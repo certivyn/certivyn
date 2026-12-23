@@ -39,16 +39,17 @@ from certivyn.schemas.policy import GatePolicy
 from certivyn.storage.store import GENESIS, canonical, utc_text, walk_chain
 
 APPLICATION_ID = 0x4356594D  # "CVYM": marks the file as a Certivyn memory
-MEMORY_VERSION = 1
+MEMORY_VERSION = 2  # 1 was never released: it had no tenants
 MIN_REASON = 10
-_LOG = "seq, type, at, subject_id, actor, body, prev_hash, entry_hash"
+_LOG = "seq, type, at, tenant_id, subject_id, actor, body, prev_hash, entry_hash"
+_FACT = "fact_id, tenant_id, subject_id, key, body, salt, expires_at, replaced_by, log_seq"
 _SCHEMA = (
     """CREATE TABLE facts (
-         fact_id TEXT PRIMARY KEY, subject_id TEXT NOT NULL, key TEXT NOT NULL, body TEXT NOT NULL, salt TEXT NOT NULL,
-         expires_at TEXT NOT NULL, replaced_by TEXT, log_seq INTEGER NOT NULL)""",
+         fact_id TEXT PRIMARY KEY, tenant_id TEXT, subject_id TEXT NOT NULL, key TEXT NOT NULL, body TEXT NOT NULL,
+         salt TEXT NOT NULL, expires_at TEXT NOT NULL, replaced_by TEXT, log_seq INTEGER NOT NULL)""",
     "CREATE INDEX facts_subject ON facts (subject_id)",
     """CREATE TABLE log (
-         seq INTEGER PRIMARY KEY, type TEXT NOT NULL, at TEXT NOT NULL, subject_id TEXT, actor TEXT NOT NULL,
+         seq INTEGER PRIMARY KEY, type TEXT NOT NULL, at TEXT NOT NULL, tenant_id TEXT, subject_id TEXT, actor TEXT NOT NULL,
          body TEXT NOT NULL, prev_hash TEXT NOT NULL, entry_hash TEXT NOT NULL)""",
     "CREATE TABLE head (id INTEGER PRIMARY KEY CHECK (id = 1), seq INTEGER NOT NULL, hash TEXT NOT NULL)",
     "CREATE TRIGGER log_no_update BEFORE UPDATE ON log BEGIN SELECT RAISE(ABORT, 'the log is append-only'); END",
@@ -83,8 +84,8 @@ def _problems(exc: ValidationError) -> str:
 
 
 def _entry(row: tuple) -> MemoryLogEntry:
-    seq, kind, at, subject, actor, body, prev, stored = row
-    return MemoryLogEntry(seq=seq, type=kind, at=at, subject_id=subject, actor=actor, prev_hash=prev, entry_hash=stored,
+    seq, kind, at, tenant, subject, actor, body, prev, stored = row
+    return MemoryLogEntry(seq=seq, type=kind, at=at, tenant_id=tenant, subject_id=subject, actor=actor, prev_hash=prev, entry_hash=stored,
                           **json.loads(body))
 
 
@@ -102,11 +103,13 @@ def _said(name: str, text: str, least: int = 1) -> str:
 
 class MemoryStore:
     """`with MemoryStore("memory.db", policy) as memory: ...`. Saving and retrieving need the policy; checking and removing
-    do not. `clock` is for tests."""
+    do not. With a `tenant_id` (a team or site) it holds only that tenant's facts: the same subject ID at two sites is never
+    mixed, and without one only facts saved without one are seen. `clock` is for tests."""
 
     def __init__(self, path: Union[str, Path], policy: Union[MemoryPolicy, dict[str, Any], str, Path, None] = None, *,
-                 must_exist: bool = False, clock: Optional[Callable[[], datetime]] = None):
+                 tenant_id: Optional[str] = None, must_exist: bool = False, clock: Optional[Callable[[], datetime]] = None):
         self.path = Path(path)
+        self.tenant_id = tenant_id
         self._policy = None if policy is None else load_memory_policy(policy)
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         if must_exist and not (self.path.exists() and self.path.stat().st_size):
@@ -217,15 +220,15 @@ class MemoryStore:
             # A fact never outlives the facts it was built from: it could still reveal them.
             ends = min([now + timedelta(days=days), *(held[p].expires_at for p in new.derived_from)])
             saved = MemoryFact(
-                fact_id=f"fact_{secrets.token_hex(12)}", subject_id=new.subject_id, key=new.key, value=new.value, quotes=quotes,
+                fact_id=f"fact_{secrets.token_hex(12)}", tenant_id=self.tenant_id, subject_id=new.subject_id, key=new.key, value=new.value, quotes=quotes,
                 confidence=new.confidence, derived_from=new.derived_from, replaces=new.replaces, record_id=str(run["record_id"]),
                 decision_id=decision.decision_id, review_id=approved, memory_policy=f"{policy.policy_id}@{policy.version}",
                 saved_by=who, saved_at=now, expires_at=ends)
             salt, body = secrets.token_hex(32), canonical(saved.model_dump(mode="json", exclude={"replaced_by"}))
             seq = self._log("save", now, saved.subject_id, who, fact_ids=[saved.fact_id], decision_id=saved.decision_id,
                             review_id=approved, replaces=new.replaces, fingerprint=_fingerprint(salt, body))
-            self._db.execute("INSERT INTO facts VALUES (?,?,?,?,?,?,NULL,?)",
-                             (saved.fact_id, saved.subject_id, saved.key, body, salt, utc_text(ends), seq))
+            self._db.execute("INSERT INTO facts VALUES (?,?,?,?,?,?,?,NULL,?)",
+                             (saved.fact_id, self.tenant_id, saved.subject_id, saved.key, body, salt, utc_text(ends), seq))
             if new.replaces is not None:
                 self._db.execute("UPDATE facts SET replaced_by = ? WHERE fact_id = ?", (saved.fact_id, new.replaces))
             return saved
@@ -291,7 +294,8 @@ class MemoryStore:
         until this runs: check first that nothing must be kept for an audit or a legal request."""
         who = _said("actor", actor)
         with self._transaction() as now:
-            gone = [r[0] for r in self._db.execute("SELECT fact_id FROM facts WHERE expires_at <= ? ORDER BY fact_id", (utc_text(now),))]
+            gone = [r[0] for r in self._db.execute("SELECT fact_id FROM facts WHERE tenant_id IS ? AND expires_at <= ? "
+                                                   "ORDER BY fact_id", (self.tenant_id, utc_text(now)))]
             if gone:
                 self._log("purge", now, None, who, fact_ids=gone)
                 self._db.executemany("DELETE FROM facts WHERE fact_id = ?", [(i,) for i in gone])
@@ -301,22 +305,23 @@ class MemoryStore:
 
     def log(self, *, subject_id: Optional[str] = None, fact_id: Optional[str] = None, actor: Optional[str] = None,
             type: Optional[str] = None) -> list[MemoryLogEntry]:
-        """Who used the memory, newest first."""
+        """Who used this tenant's memory, newest first."""
         try:
-            entries = [_entry(r) for r in self._db.execute(f"SELECT {_LOG} FROM log ORDER BY seq DESC")]
+            entries = [_entry(r) for r in self._db.execute(f"SELECT {_LOG} FROM log WHERE tenant_id IS ? ORDER BY seq DESC",
+                                                           (self.tenant_id,))]
         except (sqlite3.Error, ValueError, TypeError) as exc:
             raise MemoryStoreError("the log cannot be read. Run memory verify.") from exc
         return [e for e in entries if (subject_id is None or e.subject_id == subject_id) and (fact_id is None or fact_id in e.fact_ids)
                 and (actor is None or e.actor == actor) and (type is None or e.type == type)]
 
     def verify(self, expected_head: Optional[str] = None) -> MemoryCheck:
-        """Check the log's chain, then every fact against the log. `expected_head` is a head copied earlier, as in the run history."""
+        """Check the log's chain, then every fact against the log, for all tenants. `expected_head` is a head copied earlier, as in the run history."""
         try:
             self._db.execute("BEGIN")
             try:
                 head = self._db.execute("SELECT seq, hash FROM head WHERE id = 1").fetchone()
                 rows = list(self._db.execute(f"SELECT {_LOG} FROM log ORDER BY seq"))
-                facts = list(self._db.execute("SELECT fact_id, subject_id, key, body, salt, expires_at, replaced_by, log_seq FROM facts"))
+                facts = list(self._db.execute(f"SELECT {_FACT} FROM facts"))
             finally:
                 if self._db.in_transaction:
                     self._db.execute("COMMIT")
@@ -344,7 +349,7 @@ class MemoryStore:
             if row[0] not in there:
                 return bad(f"{row[0]} is in the memory, but the log does not say it was saved, or says it was removed")
             problem = self._changed(row, there[row[0]])
-            if problem or row[6] != replaced.get(row[0]):
+            if problem or row[7] != replaced.get(row[0]):
                 return bad(problem or f"{row[0]} was changed: the log disagrees about what replaced it")
         missing = sorted(set(there) - {row[0] for row in facts})
         if missing:
@@ -376,21 +381,21 @@ class MemoryStore:
         last = self._db.execute(f"SELECT {_LOG} FROM log ORDER BY seq DESC LIMIT 1").fetchone()
         if not ((seq, prev) == (0, GENESIS) if last is None else (last[0], last[-1]) == (seq, prev) and sha256_json(list(last[:-1])) == prev):
             raise MemoryStoreError("the end of the log has been changed, so nothing was done. Run memory verify to see where.")
-        row = (seq + 1, kind, utc_text(now), subject, actor, canonical({k: v for k, v in body.items() if v is not None}), prev)
+        row = (seq + 1, kind, utc_text(now), self.tenant_id, subject, actor, canonical({k: v for k, v in body.items() if v is not None}), prev)
         stored = sha256_json(list(row))
-        self._db.execute("INSERT INTO log VALUES (?,?,?,?,?,?,?,?)", (*row, stored))
+        self._db.execute("INSERT INTO log VALUES (?,?,?,?,?,?,?,?,?)", (*row, stored))
         self._db.execute("UPDATE head SET seq = ?, hash = ? WHERE id = 1", (seq + 1, stored))
         return seq + 1
 
     @staticmethod
     def _changed(row: tuple, entry: Optional[MemoryLogEntry]) -> Optional[str]:
-        fact_id, subject, key, body, salt, expires, _, seq = row
+        fact_id, tenant, subject, key, body, salt, expires, _, seq = row
         try:
             fact = MemoryFact.model_validate_json(body)
             same = entry is not None and entry.type == "save" and entry.seq == seq and entry.fact_ids == [fact_id] \
                 and entry.fingerprint == _fingerprint(salt, body) \
-                and (fact.fact_id, fact.subject_id, fact.key, utc_text(fact.expires_at)) == (fact_id, subject, key, expires) \
-                and entry.subject_id == subject
+                and (fact.fact_id, fact.tenant_id, fact.subject_id, fact.key, utc_text(fact.expires_at)) \
+                == (fact_id, tenant, subject, key, expires) and (entry.tenant_id, entry.subject_id) == (tenant, subject)
         except (ValueError, TypeError):
             same = False
         return None if same else f"{fact_id} was changed: it no longer matches the log"
@@ -398,9 +403,9 @@ class MemoryStore:
     def _facts(self, subject_id: str) -> dict[str, MemoryFact]:
         """One subject's facts, each checked against its log entry first: a changed fact is never used."""
         out = {}
-        for row in self._db.execute("SELECT fact_id, subject_id, key, body, salt, expires_at, replaced_by, log_seq FROM facts "
-                                    "WHERE subject_id = ? ORDER BY log_seq", (subject_id,)).fetchall():
-            saved = self._db.execute(f"SELECT {_LOG} FROM log WHERE seq = ?", (row[7],)).fetchone()
+        for row in self._db.execute(f"SELECT {_FACT} FROM facts WHERE tenant_id IS ? AND subject_id = ? ORDER BY log_seq",
+                                    (self.tenant_id, subject_id)).fetchall():
+            saved = self._db.execute(f"SELECT {_LOG} FROM log WHERE seq = ?", (row[8],)).fetchone()
             try:
                 entry = _entry(saved) if saved and sha256_json(list(saved[:-1])) == saved[-1] else None
             except (ValueError, TypeError):
@@ -408,11 +413,11 @@ class MemoryStore:
             problem = self._changed(row, entry)
             if problem:
                 raise MemoryStoreError(f"{problem}. Nothing was done. Run memory verify.")
-            out[row[0]] = MemoryFact.model_validate({**json.loads(row[3]), "replaced_by": row[6]})
+            out[row[0]] = MemoryFact.model_validate({**json.loads(row[4]), "replaced_by": row[7]})
         return out
 
     def _one(self, fact_id: str) -> tuple[MemoryFact, dict[str, MemoryFact]]:
-        row = self._db.execute("SELECT subject_id FROM facts WHERE fact_id = ?", (fact_id,)).fetchone()
+        row = self._db.execute("SELECT subject_id FROM facts WHERE fact_id = ? AND tenant_id IS ?", (fact_id, self.tenant_id)).fetchone()
         if row is None:
             raise MemoryRefused(f"there is no fact {fact_id!r} here: it was never saved, or it was removed (see the log)")
         held = self._facts(row[0])

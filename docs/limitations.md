@@ -38,5 +38,6 @@ Memory (0.4, in development):
 
 - The memory checks that a fact's quote is in its source, not that the value says what the quote says.
 - Forgetting removes the text from the memory file. It cannot reach backups or other copies. See [memory.md](memory.md).
+- Over MCP the agent supplies the source text. The memory cannot tell a made-up source from a real one; it keeps a fingerprint to compare.
 
-Planned: single sign-on and OpenTelemetry export as add-ons; MCP tools for the memory (0.4); domain modules (0.5).
+Planned: single sign-on and OpenTelemetry export as add-ons; domain modules (0.5).

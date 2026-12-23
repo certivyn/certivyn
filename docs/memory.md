@@ -76,6 +76,24 @@ a forgotten fact does not live on there.
 `memory.verify()` checks that no log entry and no fact was changed. As with the [run history](history.md), keep a copy of the head
 somewhere else: someone who can rewrite the whole file can also rewrite its chain.
 
+## Teams and sites
+
+`MemoryStore("memory.db", policy, tenant_id="site-a")` holds only that site's facts, so the same patient code at two sites is never
+mixed. Without a `tenant_id` you see only facts saved without one. `verify` checks the whole file.
+
+## For agents, over MCP
+
+Five tools: `store_fact`, `retrieve_facts`, `get_provenance`, `forget` and `audit_retrievals` ([mcp_tools.md](mcp_tools.md)). They exist only
+when the server has API keys ([access.md](access.md)). An agent is not believed about anything that matters:
+
+- **The server gates the run itself,** under the one policy its owner chose. The agent cannot pick an easier one.
+- **A person's approval must be in the run history.** The agent saves the run with `save_run` (same policy and attempt), a person
+  approves it with `save_review`, and then `store_fact` works. The person's last word counts.
+- **The name in the log comes from the key.** So does the site, if the key is limited to one.
+- **A key that saves cannot forget,** so an agent cannot erase its own tracks.
+
+`purge` is on the command line and in Python only: someone should first check that nothing must be kept.
+
 ## Command line
 
 ```
@@ -85,7 +103,7 @@ certivyn memory forget --store memory.db --fact-id fact_... --reason "Entered fo
 certivyn memory provenance | purge | log | verify
 ```
 
-`verify` exits with code 5 if something was changed.
+Add `--tenant` for one site's facts. `verify` exits with code 5 if something was changed.
 
 ## Limits
 
@@ -97,4 +115,7 @@ certivyn memory provenance | purge | log | verify
   traces a disk may keep of overwritten files. Use disk encryption, and apply the same rule to backups.
 - **The file is not encrypted, and names are not checked.** Anyone who can open the file can read it. With real patients it is patient data.
 - **Exact keys only.** There is no search by meaning: a "similar" fact could belong to another patient.
-- **Python and the command line only** for now. The MCP tools, with API keys, come next. A Supervisor does not use the memory by itself.
+- **The server believes the source text.** Over MCP the agent sends the run and the sources, and the server checks one against the other.
+  An agent that makes up a whole source can still save a fact from it. The source's fingerprint is kept with each quote, so it can be
+  compared with the real document later.
+- **A Supervisor does not use the memory by itself.**

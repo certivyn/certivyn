@@ -9,10 +9,10 @@ import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable, Optional
+from typing import Any, Iterable, Optional, get_args
 
 from certivyn import __version__
-from certivyn.access import AccessError, KeyFile
+from certivyn.access import AccessError, KeyFile, Permission
 from certivyn.gate import gate_release, gate_runs
 from certivyn.memory import MemoryStore, MemoryStoreError
 from certivyn.orchestration.critic import critique_run
@@ -151,6 +151,7 @@ def _memory_parser(sub: Any) -> None:
     def action(name: str, help: str, *, policy: bool = False, who: bool = True, why: bool = False) -> argparse.ArgumentParser:
         s = actions.add_parser(name, help=help)
         s.add_argument("--store", type=Path, required=True, help="the memory (a file)")
+        s.add_argument("--tenant", help="only this tenant's facts (a team or site)")
         if policy:
             s.add_argument("--memory-policy", type=Path, required=True, help="how long facts are kept (a YAML file)")
         if who:
@@ -189,7 +190,8 @@ def _memory(a: argparse.Namespace) -> int:
         return json.loads(path.read_text(encoding="utf-8"))
 
     who = f"cli:{a.actor.strip()}" if getattr(a, "actor", "").strip() else ""  # said, not checked: as in the run history
-    with MemoryStore(a.store, getattr(a, "memory_policy", None), must_exist=a.action != "save") as memory:
+    with MemoryStore(a.store, getattr(a, "memory_policy", None), tenant_id=a.tenant,
+                     must_exist=a.action != "save") as memory:
         if a.action == "save":
             print(_dump(memory.save(read(a.fact), run=read(a.run), gate_policy=_policy(a.policy), sources=_sources(a.source) or {},
                                     recorded_by=who, attempt=a.attempt, review=read(a.review) if a.review else None)))
@@ -320,8 +322,8 @@ def _main(argv: Optional[list[str]] = None) -> int:
     s.add_argument("action", choices=["add", "list", "revoke"])
     s.add_argument("--file", type=Path, required=True, help="the key file (holds fingerprints, never keys)")
     s.add_argument("--actor", help="add: the person or system the key is for")
-    s.add_argument("--allow", nargs="+", choices=["read", "save", "review"], default=["read"],
-                   help="add: what it may do (default read); save and review cannot go together")
+    s.add_argument("--allow", nargs="+", choices=list(get_args(Permission)), default=["read"],
+                   help="add: what it may do (default read). A key that saves can neither review nor forget")
     s.add_argument("--tenant", help="add: limit the key to this tenant")
     s.add_argument("--id", help="revoke: the key's id")
 

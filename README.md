@@ -116,7 +116,8 @@ but too few runs were sent back to tell. [The rules and every run](experiments/c
 
 Not on PyPI yet. An agent can remember facts between runs, each with the exact words it came from and an end date. Only runs the gate
 allows, or a person approved, may save one. Forgetting removes the text, and a log keeps who saved, read or removed what, without
-the fact itself. [docs/memory.md](docs/memory.md). To try it: [examples/memory.py](examples/memory.py).
+the fact itself. Agents can use it over MCP with an API key; a key that saves can never forget.
+[docs/memory.md](docs/memory.md). To try it: [examples/memory.py](examples/memory.py).
 
 ## Policies
 

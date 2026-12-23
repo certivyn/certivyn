@@ -69,6 +69,7 @@ class CheckedQuote(Quote):
 
 class MemoryFact(_Strict):
     fact_id: str
+    tenant_id: Optional[str] = None
     subject_id: str
     key: str
     value: Value
@@ -119,6 +120,7 @@ class MemoryLogEntry(_Strict):
     seq: int
     type: Literal["save", "read", "provenance", "forget", "purge"]
     at: datetime
+    tenant_id: Optional[str] = None
     subject_id: Optional[str]
     actor: str
     fact_ids: list[str]
@@ -129,6 +131,15 @@ class MemoryLogEntry(_Strict):
     fingerprint: Optional[str] = Field(default=None, description="Of a saved fact, mixed with a secret that is removed with the fact.")
     prev_hash: str
     entry_hash: str
+
+
+class MemoryAudit(_Strict):
+    """Who used the memory, newest first, and whether the whole memory is intact."""
+
+    total: int
+    entries: list[MemoryLogEntry]
+    intact: bool
+    problem: Optional[str] = None
 
 
 class MemoryCheck(_Strict):

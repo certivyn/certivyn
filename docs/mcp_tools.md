@@ -37,5 +37,19 @@ not destructive: they add to the history and cannot edit or delete.
 | `save_release` | `report`, `policy`, `subject_id`, `project_id?`, `tenant_id?` | the saved entry, with numbers and alerts |
 | `save_review` | `decision_id`, `outcome`, `reason` | the saved entry with its `ReviewRecord`, signed by the key's holder |
 
+New in 0.4. These five use the [memory](memory.md). They exist only when API keys and `CERTIVYN_MEMORY` are set
+([access.md](access.md)):
+
+| Tool | Input | Returns |
+| --- | --- | --- |
+| `store_fact` | `fact`, `run`, `sources`, `attempt?`, `tenant_id?` | the saved fact, with its quotes, end date and gate decision |
+| `retrieve_facts` | `subject_id`, `reason`, `keys?`, `limit?`, `tenant_id?` | one subject's current facts, and how many were held back |
+| `get_provenance` | `fact_id`, `reason`, `tenant_id?` | the fact and every fact it was built from |
+| `forget` | `reason` and either `fact_id` or `subject_id`, `tenant_id?` | what was removed. Labelled destructive: it cannot be undone |
+| `audit_retrievals` | `subject_id?`, `fact_id?`, `actor?`, `kind?`, `limit?`, `tenant_id?` | who used the memory, when and why, and whether it is intact |
+
+`retrieve_facts` and `get_provenance` are not labelled read-only, because every read is written to the log. Nobody can give a name, a
+review or a gate policy: the name comes from the key, the review from the run history, and the policy from the server's settings.
+
 `policy` is either a policy object or the name of one from `list_policies`. A bad policy is refused
 with every problem in the error. A bad run is not an error: it becomes a human-review decision.

@@ -276,7 +276,8 @@ def test_a_read_that_cannot_be_logged_returns_nothing(memory, tmp_path):
     "UPDATE facts SET body = replace(body, ':61', ':99')", "UPDATE facts SET subject_id = 'SYN-2'", "UPDATE facts SET key = 'other'",
     "UPDATE facts SET expires_at = '2099-01-01T00:00:00.000000+00:00'", "UPDATE facts SET salt = 'x'", "UPDATE facts SET log_seq = 2",
     "UPDATE facts SET replaced_by = 'fact_x'", "DELETE FROM facts", "UPDATE facts SET body = 'not json'",
-    "INSERT INTO facts SELECT 'fact_forged', subject_id, 'forged', body, salt, expires_at, NULL, log_seq FROM facts",
+    "UPDATE facts SET tenant_id = 'other-site'",
+    "INSERT INTO facts SELECT 'fact_forged', tenant_id, subject_id, 'forged', body, salt, expires_at, NULL, log_seq FROM facts",
     "UPDATE log SET actor = 'someone else' WHERE seq = 1", "DELETE FROM log WHERE seq = 2", "UPDATE log SET body = 'x' WHERE seq = 1",
     "DELETE FROM head"])
 def test_any_change_to_the_file_shows(memory, tmp_path, sql):
@@ -394,3 +395,15 @@ def test_the_example_runs_as_it_is(capsys):
     runpy.run_path(str(ROOT / "examples" / "memory.py"), run_name="__main__")
     out = capsys.readouterr().out
     assert "{'egfr': 58} (2 outdated)" in out and "2 facts removed; the newer one is still here: True" in out and "intact: True" in out
+
+
+def test_one_sites_purge_and_forget_leave_the_other_site_alone(tmp_path, clock):
+    path = tmp_path / "m.db"
+    with MemoryStore(path, KEEP, tenant_id="a", clock=clock) as a, MemoryStore(path, KEEP, tenant_id="b", clock=clock) as b:
+        first, second = save(a), save(b)
+        for act in (lambda: b.forget(first.fact_id, reason="Not my site at all", actor="Ben"), lambda: b.provenance(first.fact_id, **WHY)):
+            with pytest.raises(MemoryRefused, match="no fact"):
+                act()
+        clock.now = START + timedelta(days=31)
+        assert b.purge(actor="Ben") == [second.fact_id]
+        assert a.verify().ok and a.purge(actor="Ann") == [first.fact_id]

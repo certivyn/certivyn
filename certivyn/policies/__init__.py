@@ -107,8 +107,16 @@ def load_policy(source: Union[str, Path, dict[str, Any], GatePolicy]) -> GatePol
 def policy_sha256(policy: GatePolicy) -> str:
     """Fingerprint of the policy's content (not its file layout or comments), with defaults filled in."""
     data = policy.model_dump(mode="json")
-    if data.get("release_gate") and data["release_gate"].get("near_limit") is None:
-        data["release_gate"].pop("near_limit", None)  # added in 0.2: without it, fingerprints match 0.1
+    release = policy.release_gate
+    if release is not None:
+        rules = data["release_gate"]
+        if release.near_limit is None:
+            rules.pop("near_limit")  # added in 0.2: without it, fingerprints match 0.1
+        if release.max_subgroup_gap.items():
+            rules.pop("unchecked_subgroups")  # added in 0.3.1: has no effect on a policy that checks subgroups
+        else:
+            # A policy that does not check them is judged differently since 0.3.1, so its fingerprint differs too.
+            rules["unchecked_subgroups"] = release.unchecked_subgroups or "human_review"
     canonical = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 

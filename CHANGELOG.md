@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.1 (2026-12-23)
+
+- **Changed decision: a policy that does not check subgroups no longer allows a report that has them.** It now goes to a
+  person (`release:unchecked_subgroups`). Before, a policy with only an accuracy limit allowed a screener that was 95.7%
+  accurate and missed all 132 eligible patients with obesity (found after a user's question). To keep the old behaviour, add
+  `unchecked_subgroups: allow` to the policy, which puts that choice on record.
+  Policies that set `max_subgroup_gap` decide exactly as before and keep their fingerprints; other release policies get
+  a new fingerprint. Run gate decisions are unchanged.
+- A ready-to-run example of the supervisor loop: `examples/supervisor_loop.py`.
+- Docs: a person's reason needs at least 10 characters, and what happens if it is shorter.
+
 ## 0.3.0 (2026-12-22)
 
 - **Supervisor** (`certivyn.orchestration`, optional install `certivyn[orchestration]`): one LangGraph workflow that runs

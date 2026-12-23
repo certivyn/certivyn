@@ -33,10 +33,24 @@ def _rate_rule(reader: ContractReader, report: dict, keys: str, rule: str, limit
                        threshold=f"{sign} {fmt(limit)}", outcome=outcome, detail=why)]
 
 
+def _unchecked_subgroups(reader: ContractReader, report: dict, rules: ReleaseGateRules) -> list[GateReason]:
+    """The report has subgroups, and the policy never looks at them. Good overall numbers can hide a failed group."""
+    names = [str(reader.get(col, "column", "equity.columns[].column"))
+             for col in reader.get(report, "equity.columns", "equity.columns[].column")
+             if len(reader.get(col, "groups", f"{T_GROUP}.group")) > 1]
+    if not names:
+        return []
+    return [GateReason(
+        rule="release:unchecked_subgroups", observed=f"the report has subgroups: {', '.join(sorted(names))}",
+        threshold="a max_subgroup_gap limit", outcome=rules.unchecked_subgroups or "human_review",
+        detail="This policy does not check subgroups, so a group the agent fails would not show here. Add "
+               "max_subgroup_gap, or set unchecked_subgroups: allow to accept that.")]
+
+
 def _gap_rules(reader: ContractReader, report: dict, rules: ReleaseGateRules) -> list[GateReason]:
     gap_limits = rules.max_subgroup_gap.items()
     if not gap_limits:
-        return []
+        return _unchecked_subgroups(reader, report, rules)
     columns = reader.get(report, "equity.columns", "equity.columns[].column")
     reasons: list[GateReason] = []
     if not columns:

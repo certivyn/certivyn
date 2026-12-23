@@ -32,6 +32,7 @@ The input is a Concordyn benchmark report, made with gold labels. Each rule the 
 | `max_fnr`, `max_fpr` | `overall.fnr`, `overall.fpr` | 95% interval, maximum |
 | `max_subgroup_gap.<metric>` | `equity.columns[].max_gaps[]` | the gap's 95% interval, maximum |
 | `sparse_subgroup` | `equity...metrics[].compared` | groups too small to compare: `human_review` (default) or `allow` |
+| `unchecked_subgroups` | `equity.columns[]` | the report has subgroups but the policy sets no `max_subgroup_gap`: `human_review` (default, since 0.3.1) or `allow` |
 | `max_ece` | `calibration.ece` | point value: the contract gives no interval yet |
 | `max_silent_failures` | `silent_failures.n_silent` | count |
 | `min_checks_before_acting` | `trajectory.verification.rate` | 95% interval, minimum |
@@ -63,6 +64,7 @@ Each of these ends in human review, never in allow, and each is tested:
 - a contract field that is missing or has the wrong shape (`contract:missing_field`);
 - an issue code the policy does not list;
 - a subgroup too small to compare (unless the policy says `sparse_subgroup: allow`);
+- a report with subgroups under a policy that sets no subgroup limit (unless it says `unchecked_subgroups: allow`);
 - an interval that straddles a limit, or a rate that cannot be computed;
 - agent-step rules on a report with no agent steps; calibration rules with no confidences.
 

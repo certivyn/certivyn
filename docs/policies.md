@@ -28,6 +28,8 @@ release_gate:               # optional; needed for gate_release / gate-release
   max_fpr: 0.10
   max_subgroup_gap: {fnr: 0.10, fpr: 0.10, accuracy: 0.10, verification: 0.10}
   sparse_subgroup: human_review  # or allow
+  # unchecked_subgroups: allow   # new in 0.3.1: only for a policy with no max_subgroup_gap. Left out, a report that has
+                                 # subgroups goes to a person, because this policy would not see a failed group
   max_ece: 0.10
   max_silent_failures: 0
   min_checks_before_acting: 1.0

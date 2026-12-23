@@ -63,6 +63,10 @@ class ReleaseGateRules(_Strict):
     sparse_subgroup: Literal["human_review", "allow"] = Field(
         default="human_review",
         description="For a gap rule's metric: a group too small for Concordyn to compare.")
+    unchecked_subgroups: Optional[Literal["human_review", "allow"]] = Field(
+        default=None,
+        description="When the report has subgroups and the policy sets no max_subgroup_gap. Left out: human_review. "
+                    "Set allow to say, on the record, that this policy does not judge subgroups.")
     max_ece: Optional[float] = Field(
         default=None, ge=0.0, le=1.0,
         description="Expected calibration error. Compared as a point value: the gate contract gives no interval.")
@@ -82,7 +86,7 @@ class ReleaseGateRules(_Strict):
 
     def has_rules(self) -> bool:
         return any(v is not None for k, v in self.__dict__.items()
-                   if k not in ("max_subgroup_gap", "sparse_subgroup", "review_on_warnings", "near_limit")) \
+                   if k not in ("max_subgroup_gap", "sparse_subgroup", "unchecked_subgroups", "review_on_warnings", "near_limit")) \
             or bool(self.max_subgroup_gap.items()) or bool(self.review_on_warnings)
 
 

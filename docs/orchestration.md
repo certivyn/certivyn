@@ -2,6 +2,9 @@
 
 New in 0.3. Optional: `pip install "certivyn[orchestration]"` adds LangGraph. The gate works without it.
 
+**To try it now:** copy [examples/supervisor_loop.py](https://github.com/certivyn/certivyn/blob/main/examples/supervisor_loop.py) and run it. It needs no API key and
+no network.
+
 The Supervisor runs the loop for you: the agent works, the gate checks, a critic says what to fix, and the agent tries
 again. It ends when the gate allows the output, or when a named person decides.
 
@@ -32,6 +35,10 @@ itself.
 | `rejected` | A named person rejected it | none |
 | `waiting_for_person` | Saved and waiting for `resume()` | none |
 | `unfinished` | Cut off, for example by a crash. `continue_run()` carries on | none |
+
+**A person's reason must have at least 10 characters.** A shorter one, such as "misquoted", raises a `ValidationError`
+("String should have at least 10 characters"), and the run keeps waiting, so you can call `resume()` again. The reason is
+part of the record, so it should say why.
 
 `output` is set only for `allowed` and `approved`. Every try is kept in `run.attempts` with its decision.
 

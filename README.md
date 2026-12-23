@@ -8,7 +8,7 @@ agent's output may be used (**allow**), should go back to the agent (**refine**)
 person (**human review**). It builds on [Concordyn](https://github.com/certivyn/concordyn), which
 measures; Certivyn holds the thresholds and makes the decision.
 
-Release 0.3.0 · Apache 2.0 · Python 3.11+ · Synthetic data only in this repository ·
+Release 0.3.1 · Apache 2.0 · Python 3.11+ · Synthetic data only in this repository ·
 Not for clinical use
 
 ## Why
@@ -107,7 +107,7 @@ Each record is chained to the one before it, so a changed or deleted record show
 
 `pip install "certivyn[orchestration]"`. A `Supervisor` runs the loop: your agent works, the gate checks, a critic says what to
 fix, and the agent tries again, until the gate allows the output or a named person decides.
-[docs/orchestration.md](docs/orchestration.md).
+[docs/orchestration.md](docs/orchestration.md). To try it: [examples/supervisor_loop.py](examples/supervisor_loop.py), ready to run.
 
 The critic says what the gate found and where. Its advice **has not been shown to make agents better**: we tried to measure it,
 but too few runs were sent back to tell. [The rules and every run](experiments/critic_comparison/README.md).

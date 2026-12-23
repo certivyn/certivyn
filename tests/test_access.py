@@ -268,7 +268,7 @@ def test_keys_alerts_and_export_from_the_command_line(tmp_path, capsys):
     assert KeyFile(file).authenticate(token) is None
 
     policy = tmp_path / "mine.yaml"
-    policy.write_text("policy_id: mine\nversion: 1\nrelease_gate: {max_ece: 0.10, near_limit: 0.8}\n", encoding="utf-8")
+    policy.write_text("policy_id: mine\nversion: 1\nrelease_gate: {max_ece: 0.10, near_limit: 0.8, unchecked_subgroups: allow}\n", encoding="utf-8")
     assert cli(["gate-release", "--pack", SCREENING_PACKS[1], "precise", "--policy", str(policy), "--store", db,
                 "--recorded-by", "ci"]) == 0
     assert "alert (near limit): ece" in capsys.readouterr().err

@@ -1,6 +1,6 @@
 """Command line. Deciding: policies, validate-policy, gate-runs, gate-release, explain, critique, review.
 Run history (--store): history, compare, trend, alerts, verify-history, import-log, export-history.
-Access to the MCP server: keys."""
+Access to the MCP server: keys. What agents may remember: memory."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from typing import Any, Iterable, Optional
 from certivyn import __version__
 from certivyn.access import AccessError, KeyFile
 from certivyn.gate import gate_release, gate_runs
+from certivyn.memory import MemoryStore, MemoryStoreError
 from certivyn.orchestration.critic import critique_run
 from certivyn.policies import PolicyError, list_example_policies, load_policy, validate_policy
 from certivyn.reporting import explain_decision
@@ -143,10 +144,80 @@ def _keys(ap: argparse.ArgumentParser, a: argparse.Namespace) -> int:
     return 0
 
 
+def _memory_parser(sub: Any) -> None:
+    m = sub.add_parser("memory", help="facts an agent may keep between runs, each with its source and an end date")
+    actions = m.add_subparsers(dest="action", required=True)
+
+    def action(name: str, help: str, *, policy: bool = False, who: bool = True, why: bool = False) -> argparse.ArgumentParser:
+        s = actions.add_parser(name, help=help)
+        s.add_argument("--store", type=Path, required=True, help="the memory (a file)")
+        if policy:
+            s.add_argument("--memory-policy", type=Path, required=True, help="how long facts are kept (a YAML file)")
+        if who:
+            s.add_argument("--actor", required=True, metavar="NAME", help="the person or system doing this")
+        if why:
+            s.add_argument("--reason", required=True, help="why (at least 10 characters). Kept for good: leave the fact out of it")
+        return s
+
+    s = action("save", "remember one fact from a run that the gate allows or a person approved", policy=True)
+    s.add_argument("--fact", type=Path, required=True, help="the fact (JSON): subject_id, key, value, quotes")
+    s.add_argument("--run", type=Path, required=True, help="the run it came from (JSON)")
+    s.add_argument("--policy", required=True, help="the gate policy for that run")
+    s.add_argument("--source", action="append", required=True, metavar="ID=PATH", help="a source text, e.g. labs=labs.txt")
+    s.add_argument("--attempt", type=int, default=1)
+    s.add_argument("--review", type=Path, help="a person's approval of the gate's decision (JSON, from certivyn review)")
+    s = action("read", "one subject's current facts", policy=True, why=True)
+    s.add_argument("--subject", required=True)
+    s.add_argument("--key", action="append", help="only this key (repeat for more)")
+    s.add_argument("--limit", type=int)
+    s = action("provenance", "one fact and every fact it was built from", why=True)
+    s.add_argument("--fact-id", required=True)
+    s = action("forget", "remove a fact and everything built from it, or all of one subject's facts", why=True)
+    g = s.add_mutually_exclusive_group(required=True)
+    g.add_argument("--fact-id")
+    g.add_argument("--subject")
+    action("purge", "remove the text of facts past their end date")
+    s = action("log", "who used the memory, newest first", who=False)
+    s.add_argument("--subject")
+    s.add_argument("--fact-id")
+    s = action("verify", "check that no fact and no log entry was changed", who=False)
+    s.add_argument("--expect-head", metavar="SEQ:HASH")
+
+
+def _memory(a: argparse.Namespace) -> int:
+    def read(path: Path) -> Any:
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    who = f"cli:{a.actor.strip()}" if getattr(a, "actor", "").strip() else ""  # said, not checked: as in the run history
+    with MemoryStore(a.store, getattr(a, "memory_policy", None), must_exist=a.action != "save") as memory:
+        if a.action == "save":
+            print(_dump(memory.save(read(a.fact), run=read(a.run), gate_policy=_policy(a.policy), sources=_sources(a.source) or {},
+                                    recorded_by=who, attempt=a.attempt, review=read(a.review) if a.review else None)))
+        elif a.action == "read":
+            print(_dump(memory.retrieve(a.subject, reason=a.reason, actor=who, keys=a.key, limit=a.limit)))
+        elif a.action == "provenance":
+            print(_dump(memory.provenance(a.fact_id, reason=a.reason, actor=who)))
+        elif a.action == "forget":
+            print(_dump(memory.forget(a.fact_id, subject_id=a.subject, reason=a.reason, actor=who)))
+        elif a.action == "purge":
+            print(f"{len(memory.purge(actor=who))} expired fact(s) removed.")
+        elif a.action == "log":
+            for entry in memory.log(subject_id=a.subject, fact_id=a.fact_id):
+                print(_dump(entry))
+        else:
+            check = memory.verify(a.expect_head)
+            if not check.ok:
+                print(f"PROBLEM: {check.problem}")
+                return EXIT_HISTORY_CHANGED
+            print(f"The memory is intact: {check.n_facts} fact(s), {check.n_entries} log entries."
+                  + (f"\nHead: {check.head}\nKeep a copy of the head somewhere else, and give it to --expect-head next time." if check.head else ""))
+    return 0
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     try:
         return _main(argv)
-    except (AccessError, StoreError, ValueError) as exc:
+    except (AccessError, MemoryStoreError, StoreError, ValueError) as exc:
         # Any failure is a non-zero exit, so a script never mistakes "could not record" for "allow".
         print(f"certivyn: {exc}", file=sys.stderr)
         return 1
@@ -254,7 +325,11 @@ def _main(argv: Optional[list[str]] = None) -> int:
     s.add_argument("--tenant", help="add: limit the key to this tenant")
     s.add_argument("--id", help="revoke: the key's id")
 
+    _memory_parser(sub)
+
     a = ap.parse_args(argv)
+    if a.cmd == "memory":
+        return _memory(a)
     if a.cmd == "review" and not (a.log or a.store):
         ap.error("review needs --log or --store, or the review would be lost")
     saver = _saver(ap, a) if a.cmd in ("gate-runs", "gate-release", "review") else None

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "certivyn"
-version = "0.3.1"
+version = "0.4.0.dev0"
 description = "The Measurement Gate for clinical AI agents: allow, refine or human review, with recorded reasons. Built on Concordyn."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -37,7 +37,7 @@ Concordyn = "https://github.com/certivyn/concordyn"
 packages = [
   "certivyn", "certivyn.schemas", "certivyn.policies", "certivyn.policies.examples",
   "certivyn.gate", "certivyn.reporting", "certivyn.storage", "certivyn.mcp_server",
-  "certivyn.orchestration",
+  "certivyn.orchestration", "certivyn.memory",
 ]
 
 [tool.setuptools.package-data]

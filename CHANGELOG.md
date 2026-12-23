@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 (in development)
+
+- **Memory** (`certivyn.memory`, `certivyn memory`): facts an agent may keep between runs. Each has an exact quote from its source and an
+  end date. Only a run the gate allows, or a person approved, may save one. A read names one subject and a reason. Forgetting
+  overwrites the text and spreads to facts built from it. A chained log records every use, never the fact itself.
+- The gate's decisions are unchanged.
+
 ## 0.3.1 (2026-12-23)
 
 - **Changed decision: a policy that does not check subgroups no longer allows a report that has them.** It now goes to a

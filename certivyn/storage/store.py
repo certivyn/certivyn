@@ -14,7 +14,7 @@ import json
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable, Iterator, Optional, Union
+from typing import Any, Callable, Iterable, Iterator, Optional, Union
 
 from pydantic import ValidationError
 
@@ -102,7 +102,7 @@ def _read_entry(row: tuple) -> HistoryEntry:
 
 
 def walk_chain(rows: Iterable[tuple], head: Optional[tuple], expected_head: Optional[str] = None, *,
-               complete: bool = True) -> HistoryCheck:
+               complete: bool = True, read: Callable[[tuple], Any] = _read_entry) -> HistoryCheck:
     """Check raw rows in order. With `complete=False` (an export of part of a history) entries may be missing, so
     only each entry's own fingerprint is checked."""
     want_seq = want_hash = None
@@ -127,8 +127,8 @@ def walk_chain(rows: Iterable[tuple], head: Optional[tuple], expected_head: Opti
         if before != prev and (complete or seq == n + 1):
             return bad(seq, f"entry {seq} does not follow from the entry before it")
         try:
-            _read_entry(row)
-        except ValueError:
+            read(row)
+        except (ValueError, TypeError):
             return bad(seq, f"entry {seq} is not a valid record")
         if seq == want_seq and stored != want_hash:
             return bad(seq, f"entry {seq} is not the one your saved head names: the history was rewritten")

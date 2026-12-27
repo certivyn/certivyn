@@ -8,7 +8,7 @@ agent's output may be used (**allow**), should go back to the agent (**refine**)
 person (**human review**). It builds on [Concordyn](https://github.com/certivyn/concordyn), which
 measures; Certivyn holds the thresholds and makes the decision.
 
-Release 0.4.0 · Apache 2.0 · Python 3.11+ · Synthetic data only in this repository ·
+Release 0.4.1 · Apache 2.0 · Python 3.11+ · Synthetic data only in this repository ·
 Not for clinical use
 
 ## Why
@@ -49,7 +49,7 @@ How decisions are made:
 - **Same input, same decision, byte for byte,** on Windows, macOS and Linux. Decisions hold no clock
   time; the command line records the time in its log.
 
-Details: [docs/gate.md](docs/gate.md).
+Details: [docs/gate.md](https://github.com/certivyn/certivyn/blob/main/docs/gate.md).
 
 ## Try it
 
@@ -78,11 +78,11 @@ print(decision.outcome)            # allow, refine or human_review
 print(explain_decision(decision))  # the reasons, in plain words
 ```
 
-Your own runs with your own policy, end to end: [examples/gate_your_own_runs.py](examples/gate_your_own_runs.py).
+Your own runs with your own policy, end to end: [examples/gate_your_own_runs.py](https://github.com/certivyn/certivyn/blob/main/examples/gate_your_own_runs.py).
 
 From an MCP client: run `certivyn-mcp`. Seven gate tools (`gate_run`, `gate_runs`, `gate_release`,
 `record_review`, `explain_decision`, `list_policies`, `validate_policy`), all labelled read-only:
-they compute and return, and store or send nothing. See [docs/mcp_tools.md](docs/mcp_tools.md).
+they compute and return, and store or send nothing. See [docs/mcp_tools.md](https://github.com/certivyn/certivyn/blob/main/docs/mcp_tools.md).
 
 ### Run history (new in 0.2)
 
@@ -100,24 +100,24 @@ certivyn export-history --store history.db --out audit.json
 ```
 
 Each record is chained to the one before it, so a changed or deleted record shows. What that can and cannot prove:
-[docs/history.md](docs/history.md). API keys let agents save, and people review, over MCP:
-[docs/access.md](docs/access.md).
+[docs/history.md](https://github.com/certivyn/certivyn/blob/main/docs/history.md). API keys let agents save, and people review, over MCP:
+[docs/access.md](https://github.com/certivyn/certivyn/blob/main/docs/access.md).
 
 ### Orchestration (new in 0.3)
 
 `pip install "certivyn[orchestration]"`. A `Supervisor` runs the loop: your agent works, the gate checks, a critic says what to
 fix, and the agent tries again, until the gate allows the output or a named person decides.
-[docs/orchestration.md](docs/orchestration.md). To try it: [examples/supervisor_loop.py](examples/supervisor_loop.py), ready to run.
+[docs/orchestration.md](https://github.com/certivyn/certivyn/blob/main/docs/orchestration.md). To try it: [examples/supervisor_loop.py](https://github.com/certivyn/certivyn/blob/main/examples/supervisor_loop.py), ready to run.
 
-The critic says what the gate found and where. Its advice **has not been shown to make agents better**: we tried to measure it,
-but too few runs were sent back to tell. [The rules and every run](experiments/critic_comparison/README.md).
+The critic says what the gate found and where. Whether its advice improves agents is **not known yet**: in two pilots, too
+few runs were sent back to tell. [The rules and every run](https://github.com/certivyn/certivyn/blob/main/experiments/critic_comparison/README.md).
 
 ### Memory (new in 0.4)
 
 An agent can remember facts between runs, each with the exact words it came from and an end date. Only runs the gate
 allows, or a person approved, may save one. Forgetting removes the text, and a log keeps who saved, read or removed what, without
 the fact itself. Agents can use it over MCP with an API key; a key that saves can never forget.
-[docs/memory.md](docs/memory.md). To try it: [examples/memory.py](examples/memory.py).
+[docs/memory.md](https://github.com/certivyn/certivyn/blob/main/docs/memory.md). To try it: [examples/memory.py](https://github.com/certivyn/certivyn/blob/main/examples/memory.py).
 
 ## Policies
 
@@ -125,7 +125,7 @@ Every threshold lives in a YAML policy that people can read, review and version.
 refused before any run is gated, with every problem listed. Two examples ship with the package:
 `eligibility-screener` (release gate for final-answer screeners) and `eligibility-agent` (both gates
 for screening agents). Their numbers are illustrations: set and justify your own.
-Reference: [docs/policies.md](docs/policies.md).
+Reference: [docs/policies.md](https://github.com/certivyn/certivyn/blob/main/docs/policies.md).
 
 ## Tested
 
@@ -144,14 +144,14 @@ Reference: [docs/policies.md](docs/policies.md).
 
 Certivyn's core is Apache 2.0, and the measurement and decision logic stay open so anyone can check
 how a decision was made. Hosted and enterprise features may come later, in separate repositories;
-nothing moves from open to paid. [docs/whats_open.md](docs/whats_open.md).
+nothing moves from open to paid. [docs/whats_open.md](https://github.com/certivyn/certivyn/blob/main/docs/whats_open.md).
 
 ## Limits
 
 The gate is only as good as its policy and its gold labels: Concordyn measures agreement with gold
 labels, not clinical truth. The run gate checks process, not correctness. Free-text reasoning is not
 judged. Certivyn does not replace clinical validation, regulatory review or human oversight.
-[docs/limitations.md](docs/limitations.md).
+[docs/limitations.md](https://github.com/certivyn/certivyn/blob/main/docs/limitations.md).
 
 ## Part of Certivyn
 

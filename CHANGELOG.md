@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1 (2026-12-27)
+
+- The 13 links to the documentation and examples on the PyPI page work. They only worked on GitHub before. A test now checks this.
+- The README says more clearly that it is not known yet whether the critic's advice improves agents.
+- No code changed: every decision and the memory work as in 0.4.0.
+
 ## 0.4.0 (2026-12-23)
 
 - **Memory** (`certivyn.memory`, `certivyn memory`): facts an agent may keep between runs. Each has an exact quote from its source and an
